@@ -9,6 +9,20 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(",");
 
+function isVisibleFocusable(el: HTMLElement): boolean {
+  if (el.hidden) return false;
+  if (el.hasAttribute("disabled") || el.getAttribute("aria-disabled") === "true") return false;
+  if (el.getAttribute("aria-hidden") === "true") return false;
+  const style = window.getComputedStyle(el);
+  if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") {
+    return false;
+  }
+  if (typeof el.checkVisibility === "function") {
+    return el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+  }
+  return true;
+}
+
 export function useDialogFocus<T extends HTMLElement>(open: boolean, onClose: () => void) {
   const containerRef = useRef<T | null>(null);
   const onCloseRef = useRef(onClose);
@@ -22,17 +36,20 @@ export function useDialogFocus<T extends HTMLElement>(open: boolean, onClose: ()
     const getFocusable = (): HTMLElement[] => {
       if (!container) return [];
       return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-        (el) => !el.hasAttribute("disabled") && el.getAttribute("aria-hidden") !== "true",
+        isVisibleFocusable,
       );
     };
 
     if (container) {
+      const items = getFocusable();
       const preferred = container.querySelector<HTMLElement>("[data-autofocus]");
-      const target = preferred ?? getFocusable()[0] ?? container;
+      const target =
+        preferred && items.includes(preferred) ? preferred : (items[0] ?? container);
       target.focus();
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       if (event.key === "Escape") {
         event.preventDefault();
         onCloseRef.current();
@@ -47,10 +64,18 @@ export function useDialogFocus<T extends HTMLElement>(open: boolean, onClose: ()
       }
       const first = items[0];
       const last = items[items.length - 1];
-      if (event.shiftKey && (document.activeElement === first || document.activeElement === container)) {
+      const active = document.activeElement;
+      const inside = container?.contains(active) ?? false;
+
+      if (!inside) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+        return;
+      }
+      if (event.shiftKey && (active === first || active === container)) {
         event.preventDefault();
         last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
+      } else if (!event.shiftKey && (active === last || active === container)) {
         event.preventDefault();
         first.focus();
       }

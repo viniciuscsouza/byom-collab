@@ -139,6 +139,9 @@ export function ColabSessionView({
       });
     } catch (err) {
       if (requestId !== modelsRequestRef.current) return;
+      setModels([]);
+      setSelectedFamily("Todas");
+      setSelectedKey("");
       setModelsError(
         err instanceof Error ? err.message : "Não foi possível carregar o catálogo de modelos.",
       );
@@ -537,23 +540,25 @@ export function ColabSessionView({
               <div className="text-xs font-semibold text-ink-secondary">
                 3. Família e modelos ({filteredModels.length})
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {families.map((fam) => (
-                  <button
-                    key={fam}
-                    type="button"
-                    aria-pressed={selectedFamily === fam}
-                    onClick={() => setSelectedFamily(fam)}
-                    className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                      selectedFamily === fam
-                        ? "bg-accent text-on-color"
-                        : "border border-line bg-raised text-ink-secondary hover:border-line-strong hover:text-ink"
-                    }`}
-                  >
-                    {fam}
-                  </button>
-                ))}
-              </div>
+              {!modelsError && (
+                <div className="flex flex-wrap gap-1.5">
+                  {families.map((fam) => (
+                    <button
+                      key={fam}
+                      type="button"
+                      aria-pressed={selectedFamily === fam}
+                      onClick={() => setSelectedFamily(fam)}
+                      className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                        selectedFamily === fam
+                          ? "bg-accent text-on-color"
+                          : "border border-line bg-raised text-ink-secondary hover:border-line-strong hover:text-ink"
+                      }`}
+                    >
+                      {fam}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             {modelsError && (
@@ -572,6 +577,7 @@ export function ColabSessionView({
               </div>
             )}
 
+            {!modelsError && (
             <div className="max-h-[440px] divide-y divide-line overflow-y-auto rounded-lg border border-line bg-raised">
               {modelsLoading && (
                 <div role="status" className="p-6 text-center text-xs text-ink-secondary">
@@ -656,6 +662,7 @@ export function ColabSessionView({
                 </div>
               )}
             </div>
+            )}
           </div>
 
           {/* 5. Folha de detalhes da variante */}
@@ -664,7 +671,11 @@ export function ColabSessionView({
               <div className="mb-3 text-xs font-semibold text-ink-secondary">
                 Detalhes da variante
               </div>
-              {modelsLoading ? (
+              {modelsError ? (
+                <p className="text-xs text-danger">
+                  Catálogo indisponível. Use “Tentar novamente” para recarregar.
+                </p>
+              ) : modelsLoading ? (
                 <p className="text-xs text-ink-secondary">Carregando modelos...</p>
               ) : selectedModel ? (
                 <div className="space-y-3.5 text-xs">

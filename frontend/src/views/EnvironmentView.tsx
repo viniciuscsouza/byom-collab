@@ -44,6 +44,8 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
 
   const loadAll = useCallback(async (probeColab = false) => {
     setLoading(true);
+    setError(null);
+    setErrorAction(null);
     try {
       const [env, harn, cfg] = await Promise.all([
         byomApi.getEnvironment(probeColab),
@@ -54,7 +56,6 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
       setHarness(harn);
       setCfgPayload(cfg);
       setDraftCfg(cfg.config);
-      setError(null);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Não foi possível carregar o ambiente local.",
@@ -223,8 +224,21 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
           role="alert"
           className="rounded-md border border-danger-border bg-danger-bg px-3.5 py-2.5 text-xs text-danger"
         >
-          <div>{error}</div>
-          {errorAction && <div className="mt-1 font-medium text-warn">{errorAction}</div>}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div>{error}</div>
+              {errorAction && <div className="mt-1 font-medium text-warn">{errorAction}</div>}
+            </div>
+            {!loading && (!envInfo || !cfgPayload) && (
+              <button
+                type="button"
+                onClick={() => void loadAll(false)}
+                className="shrink-0 rounded-md border border-danger-border bg-raised px-2.5 py-1 font-semibold text-danger hover:bg-danger-bg"
+              >
+                Tentar novamente
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -486,7 +500,7 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
             </div>
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || loading || !cfgPayload}
               aria-busy={busyAction === "save-config"}
               onClick={() => void handleSaveConfig()}
               className="rounded-md bg-accent px-3.5 py-1.5 text-xs font-semibold text-on-color transition-colors hover:bg-accent-hover disabled:opacity-50"

@@ -102,6 +102,7 @@ export function AgentView({
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const skipLoadForIdRef = useRef<string | null>(null);
   const conversationsRequestRef = useRef(0);
+  const detailRequestRef = useRef(0);
   const deferredLiveText = useDeferredValue(liveText);
 
   const [pickingWs, setPickingWs] = useState(false);
@@ -115,6 +116,17 @@ export function AgentView({
       setBrainMode(initialMode);
     }
   }, [initialMode]);
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const desktopQuery = window.matchMedia("(min-width: 768px)");
+    const closeRailOnDesktop = (event: MediaQueryListEvent) => {
+      if (event.matches) setRailOpen(false);
+    };
+    if (desktopQuery.matches) setRailOpen(false);
+    desktopQuery.addEventListener?.("change", closeRailOnDesktop);
+    return () => desktopQuery.removeEventListener?.("change", closeRailOnDesktop);
+  }, []);
 
   const loadConversations = useCallback(async (query: string) => {
     const requestId = ++conversationsRequestRef.current;
@@ -139,9 +151,11 @@ export function AgentView({
 
   const loadDetail = useCallback(
     async (cid: string) => {
+      const requestId = ++detailRequestRef.current;
       setDetailLoading(true);
       try {
         const detail = await byomApi.getConversation(cid);
+        if (requestId !== detailRequestRef.current) return;
         setMessages(detail.messages);
         setPendingApprovals(detail.pending_approvals);
         setArtifacts(detail.artifacts);
@@ -150,11 +164,12 @@ export function AgentView({
           setWsInput(detail.conversation.workspace);
         }
       } catch (err) {
+        if (requestId !== detailRequestRef.current) return;
         setTurnError(
           err instanceof Error ? err.message : "Não foi possível carregar a conversa.",
         );
       } finally {
-        setDetailLoading(false);
+        if (requestId === detailRequestRef.current) setDetailLoading(false);
       }
     },
     [workspace],
@@ -172,8 +187,13 @@ export function AgentView({
       }
       setLiveBrain(null);
       setTurnError(null);
+      setMessages([]);
+      setPendingApprovals([]);
+      setArtifacts([]);
       void loadDetail(activeId);
     } else {
+      detailRequestRef.current += 1;
+      setDetailLoading(false);
       setMessages([]);
       setPendingApprovals([]);
       setArtifacts([]);
@@ -401,6 +421,8 @@ export function AgentView({
     if (!trimmed || streaming) return;
 
     setTurnError(null);
+    resetLiveBuffer();
+    setStreaming(true);
     try {
       let cid = activeId;
       if (!cid) {
@@ -431,8 +453,6 @@ export function AgentView({
       const attachedNow = [...attachments];
       setAttachments([]);
       setAttachBarOpen(false);
-      resetLiveBuffer();
-      setStreaming(true);
 
       await streamSse(`/api/conversations/${cid}/messages`, {
         method: "POST",
@@ -566,23 +586,30 @@ export function AgentView({
         </div>
 
         {railError && (
-          <p
+          <div
             role="alert"
-            className="mx-2 mb-1 rounded-md border border-danger-border bg-danger-bg px-2.5 py-1.5 text-[11px] text-danger"
+            className="mx-2 mb-1 flex flex-wrap items-center justify-between gap-1.5 rounded-md border border-danger-border bg-danger-bg px-2.5 py-1.5 text-[11px] text-danger"
           >
-            {railError}
-          </p>
+            <span>{railError}</span>
+            <button
+              type="button"
+              onClick={() => void loadConversations(search)}
+              className="shrink-0 rounded border border-danger-border bg-raised px-1.5 py-0.5 font-semibold text-danger hover:bg-danger-bg"
+            >
+              Tentar novamente
+            </button>
+          </div>
         )}
 
         <div
           aria-busy={conversationsLoading}
           className="flex-1 space-y-0.5 overflow-y-auto px-2 py-1"
         >
-          {conversationsLoading && conversations.length === 0 ? (
+          {!railError && conversationsLoading && conversations.length === 0 ? (
             <p role="status" className="px-3 py-6 text-center text-xs text-ink-muted">
               Carregando conversas...
             </p>
-          ) : conversations.length === 0 ? (
+          ) : !railError && conversations.length === 0 ? (
             <p className="px-3 py-6 text-center text-xs text-ink-muted">
               {search.trim()
                 ? `Nenhuma conversa encontrada para "${search.trim()}".`
@@ -608,8 +635,15 @@ export function AgentView({
                     onChange={(e) => setRenameText(e.target.value)}
                     onBlur={() => void handleRenameSubmit(conv.id)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter") void handleRenameSubmit(conv.id);
-                      if (e.key === "Escape") setRenamingId(null);
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        void handleRenameSubmit(conv.id);
+                      }
+                      if (e.key === "Escape") {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setRenamingId(null);
+                      }
                     }}
                     className="w-full rounded border border-accent bg-raised px-1.5 py-0.5 text-xs text-ink focus:outline-none"
                   />

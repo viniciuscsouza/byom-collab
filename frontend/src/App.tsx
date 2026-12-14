@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { byomApi } from "./api/client";
 import type { BrainMode, LocalLlmPayload, SessionSnapshot } from "./api/types";
+import { ViewErrorBoundary } from "./components/ViewErrorBoundary";
 import { useColabSessionUp } from "./hooks/useColabSessionUp";
 import { useTheme } from "./theme";
 import { AgentView } from "./views/AgentView";
@@ -246,45 +247,47 @@ export function App() {
       ) : (
         <main className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-canvas">
           <div className="mx-auto max-w-[1160px] px-4 py-6 sm:px-6">
-            <Suspense
-              fallback={
-                <div
-                  role="status"
-                  className="rounded-lg border border-dashed border-line bg-panel px-4 py-8 text-center text-xs text-ink-secondary"
-                >
-                  Carregando tela...
-                </div>
-              }
-            >
-              {activeTab === "colab" && (
-                <ColabSessionView
-                  session={session}
-                  onRefreshSession={(probe = false) => refreshGlobal(probe)}
-                  onOpenEnvironment={() => setActiveTab("env")}
-                  upController={colabUp}
-                />
-              )}
+            <ViewErrorBoundary resetKey={activeTab}>
+              <Suspense
+                fallback={
+                  <div
+                    role="status"
+                    className="rounded-lg border border-dashed border-line bg-panel px-4 py-8 text-center text-xs text-ink-secondary"
+                  >
+                    Carregando tela...
+                  </div>
+                }
+              >
+                {activeTab === "colab" && (
+                  <ColabSessionView
+                    session={session}
+                    onRefreshSession={(probe = false) => refreshGlobal(probe)}
+                    onOpenEnvironment={() => setActiveTab("env")}
+                    upController={colabUp}
+                  />
+                )}
 
-              {activeTab === "media" && <MediaStudioView session={session} />}
+                {activeTab === "media" && <MediaStudioView session={session} />}
 
-              {activeTab === "local" && (
-                <LocalLlmView
-                  data={localLlm}
-                  onRefresh={() => refreshGlobal(false)}
-                  onOpenLocalAgent={() => {
-                    setAgentModeOverride("local");
-                    setActiveTab("agent");
-                  }}
-                />
-              )}
+                {activeTab === "local" && (
+                  <LocalLlmView
+                    data={localLlm}
+                    onRefresh={() => refreshGlobal(false)}
+                    onOpenLocalAgent={() => {
+                      setAgentModeOverride("local");
+                      setActiveTab("agent");
+                    }}
+                  />
+                )}
 
-              {activeTab === "env" && (
-                <EnvironmentView
-                  session={session}
-                  onRefreshSession={() => refreshGlobal(false)}
-                />
-              )}
-            </Suspense>
+                {activeTab === "env" && (
+                  <EnvironmentView
+                    session={session}
+                    onRefreshSession={() => refreshGlobal(false)}
+                  />
+                )}
+              </Suspense>
+            </ViewErrorBoundary>
           </div>
         </main>
       )}
