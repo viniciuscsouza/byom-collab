@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import {
   AlertTriangle,
   Check,
@@ -37,22 +37,49 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
   const [error, setError] = useState<string | null>(null);
   const [errorAction, setErrorAction] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const sshKeyId = useId();
+  const busy = busyAction !== null;
 
   const loadAll = useCallback(async (probeColab = false) => {
-    const [env, harn, cfg] = await Promise.all([
-      byomApi.getEnvironment(probeColab),
-      byomApi.getHarness(),
-      byomApi.getConfig(),
-    ]);
-    setEnvInfo(env);
-    setHarness(harn);
-    setCfgPayload(cfg);
-    setDraftCfg(cfg.config);
+    setLoading(true);
+    setError(null);
+    setErrorAction(null);
+    try {
+      const [env, harn, cfg] = await Promise.all([
+        byomApi.getEnvironment(probeColab),
+        byomApi.getHarness(),
+        byomApi.getConfig(),
+      ]);
+      setEnvInfo(env);
+      setHarness(harn);
+      setCfgPayload(cfg);
+      setDraftCfg(cfg.config);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Não foi possível carregar o ambiente local.",
+      );
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
     void loadAll(false);
   }, [loadAll]);
+
+  const handleProbe = async () => {
+    if (busy) return;
+    setError(null);
+    setNotice(null);
+    setBusyAction("probe");
+    try {
+      await loadAll(true);
+    } finally {
+      setBusyAction(null);
+    }
+  };
 
   const handleCopy = async (key: string, text: string) => {
     try {
@@ -65,9 +92,11 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
   };
 
   const handleInit = async (replaceInvalidSshKey = false) => {
+    if (busy) return;
     setError(null);
     setErrorAction(null);
     setNotice(null);
+    setBusyAction(replaceInvalidSshKey ? "init-replace" : "init");
     try {
       const res = await byomApi.initEnvironment(replaceInvalidSshKey);
       const backupInfo = res.ssh_key_backup_path
@@ -81,13 +110,17 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao inicializar ambiente.");
       setErrorAction(err instanceof ApiError && err.action ? err.action : null);
+    } finally {
+      setBusyAction(null);
     }
   };
 
   const handleSyncHarness = async (target: "opencode" | "dsh") => {
+    if (busy) return;
     setError(null);
     setNotice(null);
     setManualSnippet(null);
+    setBusyAction(`sync-${target}`);
     try {
       const res = await byomApi.syncHarness(target);
       setNotice(`${target} configurado em ${res.path} (modelo padrão: ${res.model}).`);
@@ -98,19 +131,39 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
         setManualSnippet(err.manualSnippet);
       }
       setError(err instanceof Error ? err.message : `Erro ao configurar ${target}.`);
+    } finally {
+      setBusyAction(null);
     }
   };
 
   const handleSaveConfig = async () => {
+    if (busy) return;
+    const ports = [draftCfg.proxy_port, draftCfg.tunnel_port].map(Number);
+    if (ports.some((port) => !Number.isInteger(port) || port < 1 || port > 65535)) {
+      setNotice(null);
+      setError("As portas de proxy e túnel devem ser números inteiros entre 1 e 65535.");
+      return;
+    }
+    const timeouts = [
+      draftCfg.idle_timeout_min,
+      draftCfg.max_job_min,
+      draftCfg.watchdog_timeout_s,
+    ].map(Number);
+    if (timeouts.some((value) => !Number.isFinite(value) || value < 1)) {
+      setNotice(null);
+      setError("Os timeouts devem ser números maiores que zero.");
+      return;
+    }
     setError(null);
     setNotice(null);
+    setBusyAction("save-config");
     try {
       await byomApi.patchConfig({
-        proxy_port: Number(draftCfg.proxy_port),
-        tunnel_port: Number(draftCfg.tunnel_port),
-        idle_timeout_min: Number(draftCfg.idle_timeout_min),
-        max_job_min: Number(draftCfg.max_job_min),
-        watchdog_timeout_s: Number(draftCfg.watchdog_timeout_s),
+        proxy_port: ports[0],
+        tunnel_port: ports[1],
+        idle_timeout_min: timeouts[0],
+        max_job_min: timeouts[1],
+        watchdog_timeout_s: timeouts[2],
         gpu_high_mem: Boolean(draftCfg.gpu_high_mem),
         ssh_key: draftCfg.ssh_key,
       });
@@ -119,23 +172,31 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
       await onRefreshSession();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao salvar config.toml.");
+    } finally {
+      setBusyAction(null);
     }
   };
 
   const handleUninstallPreview = async () => {
+    if (busy) return;
     setError(null);
     setNotice(null);
+    setBusyAction("uninstall-preview");
     try {
       const prev = await byomApi.uninstallPreview();
       setUninstallPreview(prev);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Não foi possível inspecionar BYOM_HOME.");
+    } finally {
+      setBusyAction(null);
     }
   };
 
   const handleUninstallExecute = async () => {
+    if (busy) return;
     setError(null);
     setNotice(null);
+    setBusyAction("uninstall");
     try {
       const res = await byomApi.uninstall();
       setUninstallPreview(null);
@@ -143,20 +204,50 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
       await loadAll(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao remover BYOM_HOME.");
+    } finally {
+      setBusyAction(null);
     }
   };
 
   return (
     <div className="space-y-8">
       {notice && (
-        <div className="rounded-md border border-ok-border bg-ok-bg px-3.5 py-2 text-xs font-medium text-ok">
+        <div
+          role="status"
+          className="rounded-md border border-ok-border bg-ok-bg px-3.5 py-2 text-xs font-medium text-ok"
+        >
           {notice}
         </div>
       )}
       {error && (
-        <div className="rounded-md border border-danger-border bg-danger-bg px-3.5 py-2.5 text-xs text-danger">
-          <div>{error}</div>
-          {errorAction && <div className="mt-1 font-medium text-warn">{errorAction}</div>}
+        <div
+          role="alert"
+          className="rounded-md border border-danger-border bg-danger-bg px-3.5 py-2.5 text-xs text-danger"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div>{error}</div>
+              {errorAction && <div className="mt-1 font-medium text-warn">{errorAction}</div>}
+            </div>
+            {!loading && (!envInfo || !cfgPayload) && (
+              <button
+                type="button"
+                onClick={() => void loadAll(false)}
+                className="shrink-0 rounded-md border border-danger-border bg-raised px-2.5 py-1 font-semibold text-danger hover:bg-danger-bg"
+              >
+                Tentar novamente
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {loading && !envInfo && (
+        <div
+          role="status"
+          className="rounded-lg border border-dashed border-line bg-panel px-4 py-6 text-center text-xs text-ink-secondary"
+        >
+          Carregando informações do ambiente...
         </div>
       )}
 
@@ -172,19 +263,23 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => void loadAll(true)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-raised px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-sunken"
+              disabled={busy}
+              aria-busy={busyAction === "probe"}
+              onClick={() => void handleProbe()}
+              className="inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-raised px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-sunken disabled:opacity-50"
             >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Verificar CLI Colab
+              <RefreshCw className={`h-3.5 w-3.5 ${busyAction === "probe" ? "animate-spin" : ""}`} />
+              {busyAction === "probe" ? "Verificando..." : "Verificar CLI Colab"}
             </button>
             <button
               type="button"
+              disabled={busy}
+              aria-busy={busyAction === "init"}
               onClick={() => void handleInit(false)}
-              className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-hover"
+              className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3.5 py-1.5 text-xs font-semibold text-on-color transition-colors hover:bg-accent-hover disabled:opacity-50"
             >
               <Wrench className="h-3.5 w-3.5" />
-              Preparar ambiente
+              {busyAction === "init" ? "Preparando..." : "Preparar ambiente"}
             </button>
           </div>
         </div>
@@ -236,11 +331,15 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
                 </div>
                 <button
                   type="button"
+                  disabled={busy}
+                  aria-busy={busyAction === "init-replace"}
                   onClick={() => void handleInit(true)}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-warn px-3.5 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-warn px-3.5 py-2 text-xs font-semibold text-on-color transition-opacity hover:opacity-90 disabled:opacity-50"
                 >
                   <KeyRound className="h-3.5 w-3.5" />
-                  Fazer backup e regenerar chave SSH
+                  {busyAction === "init-replace"
+                    ? "Regenerando chave..."
+                    : "Fazer backup e regenerar chave SSH"}
                 </button>
               </div>
             )}
@@ -273,10 +372,12 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
             <div className="mt-3.5 flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                disabled={busy}
+                aria-busy={busyAction === "sync-opencode"}
                 onClick={() => void handleSyncHarness("opencode")}
-                className="rounded-md bg-accent px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-hover"
+                className="rounded-md bg-accent px-3 py-1.5 text-xs font-semibold text-on-color transition-colors hover:bg-accent-hover disabled:opacity-50"
               >
-                Configurar OpenCode
+                {busyAction === "sync-opencode" ? "Configurando..." : "Configurar OpenCode"}
               </button>
               {harness?.opencode.is_jsonc && (
                 <span className="text-[11px] font-medium text-warn">
@@ -294,10 +395,12 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
             <div className="mt-3.5 flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                disabled={busy}
+                aria-busy={busyAction === "sync-dsh"}
                 onClick={() => void handleSyncHarness("dsh")}
-                className="rounded-md bg-accent px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-hover"
+                className="rounded-md bg-accent px-3 py-1.5 text-xs font-semibold text-on-color transition-colors hover:bg-accent-hover disabled:opacity-50"
               >
-                Configurar dsh
+                {busyAction === "sync-dsh" ? "Configurando..." : "Configurar dsh"}
               </button>
               <span className="text-[11px] text-ink-secondary">
                 {harness?.dsh.installed ? "Detectado" : "Criar patch ao configurar"}
@@ -325,10 +428,14 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
                 ) : (
                   <Copy className="h-3 w-3" />
                 )}
-                Copiar JSON
+                {copiedKey === "opencode-manual" ? "Copiado" : "Copiar JSON"}
               </button>
             </div>
-            <pre className="max-h-48 overflow-auto p-3 font-mono text-[11px] text-code-ink">
+            <pre
+              tabIndex={0}
+              aria-label="Bloco JSON manual para OpenCode"
+              className="max-h-48 overflow-auto p-3 font-mono text-[11px] text-code-ink"
+            >
               {manualSnippet || harness?.opencode.manual_snippet}
             </pre>
           </div>
@@ -365,10 +472,14 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
                     ) : (
                       <Copy className="h-3 w-3" />
                     )}
-                    Copiar
+                    {copiedKey === item.key ? "Copiado" : "Copiar"}
                   </button>
                 </div>
-                <pre className="overflow-x-auto p-3 font-mono text-[11px] text-code-ink">
+                <pre
+                  tabIndex={0}
+                  aria-label={`Exemplo curl de ${item.title}`}
+                  className="overflow-x-auto p-3 font-mono text-[11px] text-code-ink"
+                >
                   {item.cmd}
                 </pre>
               </div>
@@ -389,37 +500,49 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
             </div>
             <button
               type="button"
+              disabled={busy || loading || !cfgPayload}
+              aria-busy={busyAction === "save-config"}
               onClick={() => void handleSaveConfig()}
-              className="rounded-md bg-accent px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-hover"
+              className="rounded-md bg-accent px-3.5 py-1.5 text-xs font-semibold text-on-color transition-colors hover:bg-accent-hover disabled:opacity-50"
             >
-              Salvar ajustes
+              {busyAction === "save-config" ? "Salvando..." : "Salvar ajustes"}
             </button>
           </div>
           <div className="rounded-lg border border-line bg-raised p-4">
             <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-3 lg:grid-cols-6">
               <NumField
-                label="Proxy port"
+                label="Porta do proxy"
                 value={draftCfg.proxy_port ?? 4000}
+                min={1}
+                max={65535}
                 onChange={(v) => setDraftCfg((p) => ({ ...p, proxy_port: v }))}
               />
               <NumField
-                label="Tunnel port"
+                label="Porta do túnel"
                 value={draftCfg.tunnel_port ?? 4001}
+                min={1}
+                max={65535}
                 onChange={(v) => setDraftCfg((p) => ({ ...p, tunnel_port: v }))}
               />
               <NumField
-                label="Idle timeout (min)"
+                label="Ociosidade (min)"
                 value={draftCfg.idle_timeout_min ?? 20}
+                min={1}
+                max={1440}
                 onChange={(v) => setDraftCfg((p) => ({ ...p, idle_timeout_min: v }))}
               />
               <NumField
-                label="Max job (min)"
+                label="Duração máx. do job (min)"
                 value={draftCfg.max_job_min ?? 40}
+                min={1}
+                max={1440}
                 onChange={(v) => setDraftCfg((p) => ({ ...p, max_job_min: v }))}
               />
               <NumField
                 label="Watchdog (s)"
                 value={draftCfg.watchdog_timeout_s ?? 60}
+                min={1}
+                max={3600}
                 onChange={(v) => setDraftCfg((p) => ({ ...p, watchdog_timeout_s: v }))}
               />
               <div className="flex items-end pb-1.5">
@@ -434,13 +557,19 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
                 </label>
               </div>
               <div className="sm:col-span-3 lg:col-span-6">
-                <label className="mb-1 block font-medium text-ink-secondary">
+                <label
+                  htmlFor={sshKeyId}
+                  className="mb-1 block font-medium text-ink-secondary"
+                >
                   Chave SSH (<code className="font-mono">ssh_key</code>)
                 </label>
                 <input
+                  id={sshKeyId}
                   type="text"
                   value={draftCfg.ssh_key ?? "~/.ssh/byom_ed25519"}
                   onChange={(e) => setDraftCfg((p) => ({ ...p, ssh_key: e.target.value }))}
+                  spellCheck={false}
+                  autoCapitalize="none"
                   className="w-full rounded-md border border-line-strong bg-panel px-2.5 py-1.5 font-mono text-ink focus:border-accent focus:bg-raised focus:outline-none"
                 />
               </div>
@@ -463,11 +592,13 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
           </div>
           <button
             type="button"
+            disabled={busy}
+            aria-busy={busyAction === "uninstall-preview"}
             onClick={() => void handleUninstallPreview()}
-            className="inline-flex items-center gap-1.5 rounded-md border border-danger-border bg-raised px-3 py-1.5 text-xs font-medium text-danger transition-colors hover:bg-danger-bg"
+            className="inline-flex items-center gap-1.5 rounded-md border border-danger-border bg-raised px-3 py-1.5 text-xs font-medium text-danger transition-colors hover:bg-danger-bg disabled:opacity-50"
           >
             <Trash2 className="h-3.5 w-3.5" />
-            Inspecionar remoção
+            {busyAction === "uninstall-preview" ? "Inspecionando..." : "Inspecionar remoção"}
           </button>
         </div>
 
@@ -484,15 +615,18 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
             <div className="flex gap-2">
               <button
                 type="button"
+                disabled={busy}
+                aria-busy={busyAction === "uninstall"}
                 onClick={() => void handleUninstallExecute()}
-                className="rounded-md bg-danger px-3 py-1.5 font-semibold text-white transition-opacity hover:opacity-90"
+                className="rounded-md bg-danger px-3 py-1.5 font-semibold text-on-color transition-opacity hover:opacity-90 disabled:opacity-50"
               >
-                Confirmar remoção permanente
+                {busyAction === "uninstall" ? "Removendo..." : "Confirmar remoção permanente"}
               </button>
               <button
                 type="button"
+                disabled={busy}
                 onClick={() => setUninstallPreview(null)}
-                className="rounded-md border border-line-strong bg-panel px-3 py-1.5 text-ink-secondary hover:text-ink"
+                className="rounded-md border border-line-strong bg-panel px-3 py-1.5 text-ink-secondary hover:text-ink disabled:opacity-50"
               >
                 Cancelar
               </button>
@@ -536,16 +670,30 @@ function NumField({
   label,
   value,
   onChange,
+  min,
+  max,
+  step = 1,
 }: {
   label: string;
   value: number;
   onChange: (v: number) => void;
+  min?: number;
+  max?: number;
+  step?: number;
 }) {
+  const inputId = useId();
   return (
     <div>
-      <label className="mb-1 block font-medium text-ink-secondary">{label}</label>
+      <label htmlFor={inputId} className="mb-1 block font-medium text-ink-secondary">
+        {label}
+      </label>
       <input
+        id={inputId}
         type="number"
+        min={min}
+        max={max}
+        step={step}
+        inputMode="numeric"
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
         className="w-full rounded-md border border-line-strong bg-panel px-2.5 py-1.5 font-mono text-ink focus:border-accent focus:bg-raised focus:outline-none"

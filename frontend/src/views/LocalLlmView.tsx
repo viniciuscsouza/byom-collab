@@ -24,6 +24,7 @@ const STATE_LABELS: Record<string, { text: string; cls: string }> = {
 
 export function LocalLlmView({ data, onRefresh, onOpenLocalAgent }: LocalLlmViewProps) {
   const [busy, setBusy] = useState(false);
+  const [selecting, setSelecting] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [progress, setProgress] = useState<DownloadProgressEvent | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -33,13 +34,17 @@ export function LocalLlmView({ data, onRefresh, onOpenLocalAgent }: LocalLlmView
   const badge = STATE_LABELS[status?.state ?? "stopped"] ?? STATE_LABELS.stopped;
 
   const handleSelect = async (modelId?: string, backend?: string) => {
+    if (selecting) return;
     setError(null);
     setMessage(null);
+    setSelecting(true);
     try {
       await byomApi.selectLocalLlm(modelId, backend);
       await onRefresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao selecionar modelo/backend.");
+    } finally {
+      setSelecting(false);
     }
   };
 
@@ -105,6 +110,19 @@ export function LocalLlmView({ data, onRefresh, onOpenLocalAgent }: LocalLlmView
       ? Math.min(100, Math.round((progress.downloaded_bytes / progress.total_bytes) * 100))
       : null;
 
+  if (!data) {
+    return (
+      <div className="space-y-8">
+        <div
+          role="status"
+          className="rounded-lg border border-dashed border-line bg-panel px-4 py-8 text-center text-xs text-ink-secondary"
+        >
+          Carregando runtime local e modelos disponíveis...
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-8">
       {/* Status do motor llama.cpp */}
@@ -135,8 +153,9 @@ export function LocalLlmView({ data, onRefresh, onOpenLocalAgent }: LocalLlmView
             <button
               type="button"
               disabled={busy}
+              aria-busy={busy}
               onClick={() => void handleStart()}
-              className="inline-flex items-center gap-1.5 rounded-md bg-ok px-3.5 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-md bg-ok px-3.5 py-1.5 text-xs font-semibold text-on-color transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               <Play className="h-3.5 w-3.5" />
               {busy ? "Aguarde..." : "Iniciar servidor"}
@@ -145,7 +164,7 @@ export function LocalLlmView({ data, onRefresh, onOpenLocalAgent }: LocalLlmView
               type="button"
               disabled={busy}
               onClick={() => void handleStop()}
-              className="inline-flex items-center gap-1.5 rounded-md bg-danger px-3.5 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-md bg-danger px-3.5 py-1.5 text-xs font-semibold text-on-color transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               <Square className="h-3.5 w-3.5" />
               Parar
@@ -187,8 +206,10 @@ export function LocalLlmView({ data, onRefresh, onOpenLocalAgent }: LocalLlmView
               <button
                 key={bk}
                 type="button"
+                disabled={selecting}
+                aria-pressed={data?.selected_backend === bk}
                 onClick={() => void handleSelect(undefined, bk)}
-                className={`rounded-md border px-2.5 py-1 font-mono transition-colors ${
+                className={`rounded-md border px-2.5 py-1 font-mono transition-colors disabled:opacity-50 ${
                   data?.selected_backend === bk
                     ? "border-accent bg-accent-soft font-semibold text-accent-ink"
                     : "border-line bg-raised text-ink-secondary hover:border-line-strong hover:text-ink"
@@ -221,12 +242,18 @@ export function LocalLlmView({ data, onRefresh, onOpenLocalAgent }: LocalLlmView
         )}
 
         {message && (
-          <div className="rounded-md border border-ok-border bg-ok-bg px-3.5 py-2 text-xs font-medium text-ok">
+          <div
+            role="status"
+            className="rounded-md border border-ok-border bg-ok-bg px-3.5 py-2 text-xs font-medium text-ok"
+          >
             {message}
           </div>
         )}
         {(error || status?.error) && (
-          <div className="rounded-md border border-danger-border bg-danger-bg px-3.5 py-2 text-xs text-danger">
+          <div
+            role="alert"
+            className="rounded-md border border-danger-border bg-danger-bg px-3.5 py-2 text-xs text-danger"
+          >
             {error || status?.error}
           </div>
         )}
@@ -235,8 +262,13 @@ export function LocalLlmView({ data, onRefresh, onOpenLocalAgent }: LocalLlmView
       {/* Fichas dos modelos GGUF Q4_K_M */}
       <section className="space-y-3 border-t border-line pt-6">
         <h2 className="text-base font-semibold tracking-tight text-ink">Modelos locais GGUF</h2>
+        {data.models.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-line bg-panel px-4 py-8 text-center text-xs text-ink-muted">
+            Nenhum modelo local disponível no catálogo.
+          </div>
+        ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {(data?.models ?? []).map((m) => (
+          {data.models.map((m) => (
             <div
               key={m.id}
               className={`rounded-lg border p-4 transition-colors ${
@@ -305,8 +337,10 @@ export function LocalLlmView({ data, onRefresh, onOpenLocalAgent }: LocalLlmView
               <div className="mt-4 flex gap-2">
                 <button
                   type="button"
+                  disabled={selecting}
+                  aria-pressed={m.selected}
                   onClick={() => void handleSelect(m.id)}
-                  className={`flex-1 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  className={`flex-1 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
                     m.selected
                       ? "border border-accent/40 bg-accent-soft text-accent-ink"
                       : "border border-line-strong bg-panel text-ink hover:bg-sunken"
@@ -317,8 +351,9 @@ export function LocalLlmView({ data, onRefresh, onOpenLocalAgent }: LocalLlmView
                 <button
                   type="button"
                   disabled={downloading}
+                  aria-busy={downloading && progress?.target === m.filename}
                   onClick={() => void handleDownload(m.id)}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-hover disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-semibold text-on-color transition-colors hover:bg-accent-hover disabled:opacity-50"
                 >
                   <Download className="h-3.5 w-3.5" />
                   {m.downloaded ? "Verificar" : "Baixar"}
@@ -327,6 +362,7 @@ export function LocalLlmView({ data, onRefresh, onOpenLocalAgent }: LocalLlmView
             </div>
           ))}
         </div>
+        )}
       </section>
     </div>
   );

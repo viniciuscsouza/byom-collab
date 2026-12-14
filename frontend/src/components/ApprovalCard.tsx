@@ -137,7 +137,7 @@ export function ApprovalCard({ approval, disabled = false, onResolve }: Approval
               type="button"
               disabled={busy}
               onClick={handleConfirmEdit}
-              className="rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+              className="rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-on-color hover:bg-accent-hover disabled:opacity-50"
             >
               Aplicar edição e executar
             </button>
@@ -161,7 +161,7 @@ export function ApprovalCard({ approval, disabled = false, onResolve }: Approval
           type="button"
           disabled={busy}
           onClick={() => submit({ decision: "approve" })}
-          className="inline-flex items-center gap-1.5 rounded-md bg-ok px-3.5 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-md bg-ok px-3.5 py-1.5 text-xs font-semibold text-on-color transition-opacity hover:opacity-90 disabled:opacity-50"
         >
           <Check className="h-3.5 w-3.5" />
           Aprovar
@@ -189,7 +189,7 @@ export function ApprovalCard({ approval, disabled = false, onResolve }: Approval
             type="button"
             disabled={busy}
             onClick={() => submit({ decision: "reject", reason: rejectReason })}
-            className="inline-flex items-center gap-1 rounded-md bg-danger px-3 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+            className="inline-flex items-center gap-1 rounded-md bg-danger px-3 py-1.5 text-xs font-semibold text-on-color transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             <X className="h-3.5 w-3.5" />
             Recusar

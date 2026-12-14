@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useMemo, useState } from "react";
 import DOMPurify from "dompurify";
 import { marked } from "marked";
 import { Check, Copy } from "lucide-react";
@@ -63,27 +63,46 @@ function CodeBlock({ lang, content }: { lang: string; content: string }) {
           <span>{copied ? "Copiado" : "Copiar"}</span>
         </button>
       </div>
-      <pre className="overflow-x-auto p-3.5 font-mono text-xs leading-relaxed text-code-ink">
+      <pre
+        tabIndex={0}
+        aria-label={`Bloco de código ${lang}`}
+        className="overflow-x-auto p-3.5 font-mono text-xs leading-relaxed text-code-ink"
+      >
         <code>{content}</code>
       </pre>
     </div>
   );
 }
 
-export function MarkdownView({ content }: { content: string }) {
-  if (!content.trim()) return null;
-  const segments = splitMarkdownSegments(content);
+type RenderedSegment =
+  | { kind: "code"; lang: string; content: string }
+  | { kind: "text"; html: string };
+
+export const MarkdownView = memo(function MarkdownView({ content }: { content: string }) {
+  const renderedSegments = useMemo<RenderedSegment[]>(() => {
+    if (!content.trim()) return [];
+    return splitMarkdownSegments(content).map((seg) => {
+      if (seg.kind === "code") {
+        return { kind: "code", lang: seg.lang ?? "texto", content: seg.content };
+      }
+      const rendered = marked.parse(seg.content, { async: false, breaks: true });
+      return {
+        kind: "text",
+        html: DOMPurify.sanitize(typeof rendered === "string" ? rendered : ""),
+      };
+    });
+  }, [content]);
+
+  if (renderedSegments.length === 0) return null;
 
   return (
     <div className="byom-markdown space-y-2 text-[14.5px] leading-[1.64] text-ink">
-      {segments.map((seg, idx) => {
+      {renderedSegments.map((seg, idx) => {
         if (seg.kind === "code") {
-          return <CodeBlock key={idx} lang={seg.lang ?? "texto"} content={seg.content} />;
+          return <CodeBlock key={idx} lang={seg.lang} content={seg.content} />;
         }
-        const rendered = marked.parse(seg.content, { async: false, breaks: true });
-        const safeHtml = DOMPurify.sanitize(typeof rendered === "string" ? rendered : "");
-        return <div key={idx} dangerouslySetInnerHTML={{ __html: safeHtml }} />;
+        return <div key={idx} dangerouslySetInnerHTML={{ __html: seg.html }} />;
       })}
     </div>
   );
-}
+});

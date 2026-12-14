@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useRef, useState } from "react";
 import {
   Bot,
   Brain,
@@ -19,7 +19,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { ApiError, byomApi, streamSse, type SseEvent } from "../api/client";
+import { byomApi, streamSse, type SseEvent } from "../api/client";
 import type {
   Artifact,
   BrainMode,
@@ -35,6 +35,7 @@ import type {
 import { ApprovalCard } from "../components/ApprovalCard";
 import { MarkdownView } from "../components/MarkdownView";
 import { MediaLightbox } from "../components/MediaLightbox";
+import { useDialogFocus } from "../hooks/useDialogFocus";
 
 interface AgentViewProps {
   session: SessionSnapshot | null;
@@ -64,6 +65,9 @@ export function AgentView({
   initialMode = null,
 }: AgentViewProps) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [conversationsLoading, setConversationsLoading] = useState(true);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [railError, setRailError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -73,6 +77,7 @@ export function AgentView({
   const [liveBrain, setLiveBrain] = useState<BrainSelectedEvent | null>(null);
 
   const [railOpen, setRailOpen] = useState(false);
+  const railRef = useDialogFocus<HTMLElement>(railOpen, () => setRailOpen(false));
   const [wsInput, setWsInput] = useState(workspace ?? "");
   const [wsError, setWsError] = useState<string | null>(null);
   const [treeOpen, setTreeOpen] = useState(false);
@@ -96,6 +101,9 @@ export function AgentView({
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const skipLoadForIdRef = useRef<string | null>(null);
+  const conversationsRequestRef = useRef(0);
+  const detailRequestRef = useRef(0);
+  const deferredLiveText = useDeferredValue(liveText);
 
   const [pickingWs, setPickingWs] = useState(false);
 
@@ -109,34 +117,67 @@ export function AgentView({
     }
   }, [initialMode]);
 
-  const loadConversations = useCallback(
-    async (query = search) => {
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const desktopQuery = window.matchMedia("(min-width: 768px)");
+    const closeRailOnDesktop = (event: MediaQueryListEvent) => {
+      if (event.matches) setRailOpen(false);
+    };
+    if (desktopQuery.matches) setRailOpen(false);
+    desktopQuery.addEventListener?.("change", closeRailOnDesktop);
+    return () => desktopQuery.removeEventListener?.("change", closeRailOnDesktop);
+  }, []);
+
+  const loadConversations = useCallback(async (query: string) => {
+    const requestId = ++conversationsRequestRef.current;
+    setConversationsLoading(true);
+    try {
       const data = await byomApi.listConversations(query);
+      if (requestId !== conversationsRequestRef.current) return;
       setConversations(data.conversations);
-      if (data.conversations.length > 0 && !activeId) {
-        setActiveId(data.conversations[0].id);
+      setRailError(null);
+      if (data.conversations.length > 0) {
+        setActiveId((current) => current ?? data.conversations[0].id);
       }
-    },
-    [activeId, search],
-  );
+    } catch (err) {
+      if (requestId !== conversationsRequestRef.current) return;
+      setRailError(
+        err instanceof Error ? err.message : "Não foi possível carregar as conversas.",
+      );
+    } finally {
+      if (requestId === conversationsRequestRef.current) setConversationsLoading(false);
+    }
+  }, []);
 
   const loadDetail = useCallback(
     async (cid: string) => {
-      const detail = await byomApi.getConversation(cid);
-      setMessages(detail.messages);
-      setPendingApprovals(detail.pending_approvals);
-      setArtifacts(detail.artifacts);
-      setBrainMode(detail.conversation.brain_mode);
-      if (detail.conversation.workspace && !workspace) {
-        setWsInput(detail.conversation.workspace);
+      const requestId = ++detailRequestRef.current;
+      setDetailLoading(true);
+      try {
+        const detail = await byomApi.getConversation(cid);
+        if (requestId !== detailRequestRef.current) return;
+        setMessages(detail.messages);
+        setPendingApprovals(detail.pending_approvals);
+        setArtifacts(detail.artifacts);
+        setBrainMode(detail.conversation.brain_mode);
+        if (detail.conversation.workspace && !workspace) {
+          setWsInput(detail.conversation.workspace);
+        }
+      } catch (err) {
+        if (requestId !== detailRequestRef.current) return;
+        setTurnError(
+          err instanceof Error ? err.message : "Não foi possível carregar a conversa.",
+        );
+      } finally {
+        if (requestId === detailRequestRef.current) setDetailLoading(false);
       }
     },
     [workspace],
   );
 
   useEffect(() => {
-    void loadConversations("");
-  }, [loadConversations]);
+    void loadConversations(search);
+  }, [loadConversations, search]);
 
   useEffect(() => {
     if (activeId) {
@@ -146,8 +187,13 @@ export function AgentView({
       }
       setLiveBrain(null);
       setTurnError(null);
+      setMessages([]);
+      setPendingApprovals([]);
+      setArtifacts([]);
       void loadDetail(activeId);
     } else {
+      detailRequestRef.current += 1;
+      setDetailLoading(false);
       setMessages([]);
       setPendingApprovals([]);
       setArtifacts([]);
@@ -229,26 +275,36 @@ export function AgentView({
   };
 
   const handleCreateConversation = async () => {
-    const created = await byomApi.createConversation({
-      title: "Nova conversa",
-      brain_mode: brainMode,
-      workspace: workspace ?? undefined,
-    });
-    setConversations((prev) => [created.conversation, ...prev]);
-    setActiveId(created.conversation.id);
-    setMessages([]);
-    setPendingApprovals([]);
-    setArtifacts([]);
-    setLiveBrain(null);
-    setRailOpen(false);
+    setRailError(null);
+    try {
+      const created = await byomApi.createConversation({
+        title: "Nova conversa",
+        brain_mode: brainMode,
+        workspace: workspace ?? undefined,
+      });
+      setConversations((prev) => [created.conversation, ...prev]);
+      setActiveId(created.conversation.id);
+      setMessages([]);
+      setPendingApprovals([]);
+      setArtifacts([]);
+      setLiveBrain(null);
+      setRailOpen(false);
+    } catch (err) {
+      setRailError(err instanceof Error ? err.message : "Não foi possível criar a conversa.");
+    }
   };
 
   const handleDeleteConversation = async (cid: string) => {
-    await byomApi.deleteConversation(cid);
-    const remaining = conversations.filter((c) => c.id !== cid);
-    setConversations(remaining);
-    if (activeId === cid) {
-      setActiveId(remaining[0]?.id ?? null);
+    setRailError(null);
+    try {
+      await byomApi.deleteConversation(cid);
+      const remaining = conversations.filter((c) => c.id !== cid);
+      setConversations(remaining);
+      if (activeId === cid) {
+        setActiveId(remaining[0]?.id ?? null);
+      }
+    } catch (err) {
+      setRailError(err instanceof Error ? err.message : "Não foi possível excluir a conversa.");
     }
   };
 
@@ -257,16 +313,32 @@ export function AgentView({
       setRenamingId(null);
       return;
     }
-    const updated = await byomApi.patchConversation(cid, { title: renameText.trim() });
-    setConversations((prev) => prev.map((c) => (c.id === cid ? updated.conversation : c)));
-    setRenamingId(null);
+    setRailError(null);
+    try {
+      const updated = await byomApi.patchConversation(cid, { title: renameText.trim() });
+      setConversations((prev) => prev.map((c) => (c.id === cid ? updated.conversation : c)));
+      setRenamingId(null);
+    } catch (err) {
+      setRailError(err instanceof Error ? err.message : "Não foi possível renomear a conversa.");
+    }
   };
 
   const handleModeChange = async (next: BrainMode) => {
+    const previous = brainMode;
     setBrainMode(next);
     if (activeId) {
-      const updated = await byomApi.patchConversation(activeId, { brain_mode: next });
-      setConversations((prev) => prev.map((c) => (c.id === activeId ? updated.conversation : c)));
+      try {
+        const updated = await byomApi.patchConversation(activeId, { brain_mode: next });
+        setConversations((prev) =>
+          prev.map((c) => (c.id === activeId ? updated.conversation : c)),
+        );
+        setTurnError(null);
+      } catch (err) {
+        setBrainMode(previous);
+        setTurnError(
+          err instanceof Error ? err.message : "Não foi possível alterar o modo do cérebro.",
+        );
+      }
     }
   };
 
@@ -348,40 +420,40 @@ export function AgentView({
     const trimmed = prompt.trim();
     if (!trimmed || streaming) return;
 
-    let cid = activeId;
-    if (!cid) {
-      const created = await byomApi.createConversation({
-        title: trimmed.slice(0, 60),
-        brain_mode: brainMode,
-        workspace: workspace ?? undefined,
-      });
-      cid = created.conversation.id;
-      skipLoadForIdRef.current = cid;
-      setConversations((prev) => [created.conversation, ...prev]);
-      setActiveId(cid);
-    }
-
-    const optimisticUser: ChatMessage = {
-      id: `local-${Date.now()}`,
-      conversation_id: cid,
-      role: "user",
-      content: trimmed,
-      thinking: null,
-      brain_target: null,
-      brain_model: null,
-      tool_calls: [],
-      created_at: new Date().toISOString(),
-    };
-    setMessages((prev) => [...prev, optimisticUser]);
-    setPrompt("");
-    const attachedNow = [...attachments];
-    setAttachments([]);
-    setAttachBarOpen(false);
     setTurnError(null);
     resetLiveBuffer();
     setStreaming(true);
-
     try {
+      let cid = activeId;
+      if (!cid) {
+        const created = await byomApi.createConversation({
+          title: trimmed.slice(0, 60),
+          brain_mode: brainMode,
+          workspace: workspace ?? undefined,
+        });
+        cid = created.conversation.id;
+        skipLoadForIdRef.current = cid;
+        setConversations((prev) => [created.conversation, ...prev]);
+        setActiveId(cid);
+      }
+
+      const optimisticUser: ChatMessage = {
+        id: `local-${Date.now()}`,
+        conversation_id: cid,
+        role: "user",
+        content: trimmed,
+        thinking: null,
+        brain_target: null,
+        brain_model: null,
+        tool_calls: [],
+        created_at: new Date().toISOString(),
+      };
+      setMessages((prev) => [...prev, optimisticUser]);
+      setPrompt("");
+      const attachedNow = [...attachments];
+      setAttachments([]);
+      setAttachBarOpen(false);
+
       await streamSse(`/api/conversations/${cid}/messages`, {
         method: "POST",
         body: {
@@ -393,10 +465,10 @@ export function AgentView({
         onEvent: handleSseEvent,
       });
       await loadDetail(cid);
-      await loadConversations();
+      await loadConversations(search);
       onRefreshGlobal();
     } catch (err) {
-      setTurnError(err instanceof ApiError ? err.message : "Falha na comunicação com o agente.");
+      setTurnError(err instanceof Error ? err.message : "Falha na comunicação com o agente.");
     } finally {
       setStreaming(false);
       resetLiveBuffer();
@@ -405,7 +477,11 @@ export function AgentView({
 
   const handleCancel = async () => {
     if (!activeId) return;
-    await byomApi.cancelTurn(activeId);
+    try {
+      await byomApi.cancelTurn(activeId);
+    } catch (err) {
+      setTurnError(err instanceof Error ? err.message : "Não foi possível cancelar a execução.");
+    }
   };
 
   const handleResolveApproval = async (
@@ -426,7 +502,7 @@ export function AgentView({
         onEvent: handleSseEvent,
       });
       await loadDetail(activeId);
-      await loadConversations();
+      await loadConversations(search);
       onRefreshGlobal();
     } catch (err) {
       setTurnError(err instanceof Error ? err.message : "Falha ao processar aprovação.");
@@ -438,6 +514,7 @@ export function AgentView({
 
   return (
     <div className="relative flex h-full min-h-0 bg-canvas">
+      <h1 className="sr-only">Agente</h1>
       {/* Backdrop mobile para trilho de conversas */}
       {railOpen && (
         <div
@@ -449,26 +526,35 @@ export function AgentView({
 
       {/* Trilho esquerdo: conversas e workspace */}
       <aside
+        ref={railRef}
+        id="agent-rail"
+        aria-label="Conversas e workspace"
+        tabIndex={-1}
+        role={railOpen ? "dialog" : undefined}
+        aria-modal={railOpen ? true : undefined}
         className={`${
           railOpen ? "fixed inset-y-0 left-0 z-40 flex" : "hidden"
-        } w-72 shrink-0 flex-col border-r border-line bg-panel md:static md:flex`}
+        } w-72 max-w-[85vw] shrink-0 flex-col border-r border-line bg-panel focus:outline-none md:static md:flex`}
       >
         <div className="flex items-center justify-between gap-2 border-b border-line px-3.5 py-3">
           <h2 className="text-[13px] font-semibold text-ink">Conversas</h2>
           <div className="flex items-center gap-1.5">
             <button
               type="button"
+              aria-label="Nova conversa"
+              title="Nova conversa"
               onClick={handleCreateConversation}
-              className="inline-flex items-center gap-1.5 rounded-md bg-accent px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-accent-hover"
+              className="inline-flex items-center gap-1.5 rounded-md bg-accent px-2.5 py-1 text-xs font-medium text-on-color transition-colors hover:bg-accent-hover"
             >
               <MessageSquarePlus className="h-3.5 w-3.5" />
               Nova
             </button>
             <button
               type="button"
+              data-autofocus
               onClick={() => setRailOpen(false)}
               aria-label="Fechar lista de conversas"
-              className="rounded-md p-1 text-ink-secondary hover:bg-sunken hover:text-ink md:hidden"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-secondary hover:bg-sunken hover:text-ink md:hidden"
             >
               <X className="h-4 w-4" />
             </button>
@@ -479,25 +565,57 @@ export function AgentView({
           <div className="relative">
             <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-ink-muted" />
             <input
-              type="text"
+              type="search"
+              aria-label="Buscar conversas"
               value={search}
-              onChange={(e) => {
-                const q = e.target.value;
-                setSearch(q);
-                void loadConversations(q);
-              }}
+              onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar conversas..."
-              className="w-full rounded-md border border-line bg-raised py-1.5 pr-2.5 pl-8 text-xs text-ink placeholder-ink-muted focus:border-accent focus:outline-none"
+              className="w-full rounded-md border border-line bg-raised py-1.5 pr-8 pl-8 text-xs text-ink placeholder-ink-muted focus:border-accent focus:outline-none"
             />
+            {search && (
+              <button
+                type="button"
+                aria-label="Limpar busca"
+                onClick={() => setSearch("")}
+                className="absolute top-1/2 right-1.5 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-ink-muted hover:bg-sunken hover:text-ink"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
           </div>
         </div>
 
-        <div className="flex-1 space-y-0.5 overflow-y-auto px-2 py-1">
-          {conversations.length === 0 && (
-            <p className="px-3 py-6 text-center text-xs text-ink-muted">
-              Nenhuma conversa ainda. Envie uma mensagem para iniciar.
+        {railError && (
+          <div
+            role="alert"
+            className="mx-2 mb-1 flex flex-wrap items-center justify-between gap-1.5 rounded-md border border-danger-border bg-danger-bg px-2.5 py-1.5 text-[11px] text-danger"
+          >
+            <span>{railError}</span>
+            <button
+              type="button"
+              onClick={() => void loadConversations(search)}
+              className="shrink-0 rounded border border-danger-border bg-raised px-1.5 py-0.5 font-semibold text-danger hover:bg-danger-bg"
+            >
+              Tentar novamente
+            </button>
+          </div>
+        )}
+
+        <div
+          aria-busy={conversationsLoading}
+          className="flex-1 space-y-0.5 overflow-y-auto px-2 py-1"
+        >
+          {!railError && conversationsLoading && conversations.length === 0 ? (
+            <p role="status" className="px-3 py-6 text-center text-xs text-ink-muted">
+              Carregando conversas...
             </p>
-          )}
+          ) : !railError && conversations.length === 0 ? (
+            <p className="px-3 py-6 text-center text-xs text-ink-muted">
+              {search.trim()
+                ? `Nenhuma conversa encontrada para "${search.trim()}".`
+                : "Nenhuma conversa ainda. Envie uma mensagem para iniciar."}
+            </p>
+          ) : null}
           {conversations.map((conv) => {
             const selected = conv.id === activeId;
             return (
@@ -512,12 +630,20 @@ export function AgentView({
                 {renamingId === conv.id ? (
                   <input
                     autoFocus
+                    aria-label={`Renomear conversa ${conv.title}`}
                     value={renameText}
                     onChange={(e) => setRenameText(e.target.value)}
                     onBlur={() => void handleRenameSubmit(conv.id)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter") void handleRenameSubmit(conv.id);
-                      if (e.key === "Escape") setRenamingId(null);
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        void handleRenameSubmit(conv.id);
+                      }
+                      if (e.key === "Escape") {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setRenamingId(null);
+                      }
                     }}
                     className="w-full rounded border border-accent bg-raised px-1.5 py-0.5 text-xs text-ink focus:outline-none"
                   />
@@ -533,7 +659,7 @@ export function AgentView({
                     >
                       {conv.title}
                     </button>
-                    <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+                    <div className="flex shrink-0 items-center gap-0.5 opacity-100 transition-opacity md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100">
                       <button
                         type="button"
                         aria-label="Renomear conversa"
@@ -596,9 +722,12 @@ export function AgentView({
           <div className="flex gap-1.5">
             <input
               type="text"
+              aria-label="Caminho do workspace"
               value={wsInput}
               onChange={(e) => setWsInput(e.target.value)}
               placeholder="/caminho/do/projeto"
+              spellCheck={false}
+              autoCapitalize="none"
               className="min-w-0 flex-1 rounded-md border border-line bg-raised px-2 py-1.5 font-mono text-[11px] text-ink placeholder-ink-muted focus:border-accent focus:outline-none"
             />
             <button
@@ -609,7 +738,11 @@ export function AgentView({
               Definir
             </button>
           </div>
-          {wsError && <p className="mt-1.5 text-[11px] text-danger">{wsError}</p>}
+          {wsError && (
+            <p role="alert" className="mt-1.5 text-[11px] text-danger">
+              {wsError}
+            </p>
+          )}
 
           {treeOpen && tree && (
             <div className="mt-2 max-h-44 overflow-y-auto rounded-md border border-line bg-raised p-1.5 text-[11px]">
@@ -656,6 +789,8 @@ export function AgentView({
               type="button"
               onClick={() => setRailOpen(true)}
               aria-label="Abrir lista de conversas"
+              aria-expanded={railOpen}
+              aria-controls="agent-rail"
               className="inline-flex items-center gap-1.5 rounded-md border border-line bg-raised px-2 py-1 text-xs font-medium text-ink-secondary hover:text-ink md:hidden"
             >
               <PanelLeft className="h-3.5 w-3.5" />
@@ -678,6 +813,7 @@ export function AgentView({
                 <button
                   key={opt.id}
                   type="button"
+                  aria-pressed={brainMode === opt.id}
                   onClick={() => void handleModeChange(opt.id)}
                   className={`rounded px-2.5 py-1 transition-colors ${
                     brainMode === opt.id
@@ -743,9 +879,19 @@ export function AgentView({
         </header>
 
         {/* Timeline de mensagens */}
-        <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-6">
+        <div
+          role="region"
+          aria-label="Mensagens da conversa"
+          tabIndex={0}
+          className="flex-1 overflow-y-auto px-4 py-6 sm:px-6"
+        >
           <div className="mx-auto max-w-[760px] space-y-6">
-            {messages.length === 0 && !streaming && (
+            {detailLoading && messages.length === 0 && (
+              <p role="status" className="py-8 text-center text-xs text-ink-muted">
+                Carregando conversa...
+              </p>
+            )}
+            {messages.length === 0 && !streaming && !detailLoading && (
               <div className="pt-8 pb-4">
                 <div className="mb-3 inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-raised text-accent">
                   <Bot className="h-5 w-5" />
@@ -766,7 +912,7 @@ export function AgentView({
                       type="button"
                       disabled={pickingWs}
                       onClick={() => void handlePickWorkspace()}
-                      className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-accent-hover disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3.5 py-2 text-xs font-semibold text-on-color transition-colors hover:bg-accent-hover disabled:opacity-50"
                     >
                       <FolderOpen className="h-3.5 w-3.5" />
                       Abrir pasta do projeto
@@ -795,7 +941,7 @@ export function AgentView({
             {messages.map((msg) =>
               msg.role === "user" ? (
                 <div key={msg.id} className="flex justify-end">
-                  <div className="max-w-[82%] rounded-lg border border-accent/25 bg-accent-soft px-4 py-3 text-ink">
+                  <div className="min-w-0 max-w-[90%] rounded-lg border border-accent/25 bg-accent-soft px-4 py-3 break-words text-ink sm:max-w-[82%]">
                     <MarkdownView content={msg.content} />
                   </div>
                 </div>
@@ -861,12 +1007,12 @@ export function AgentView({
                             aria-label="Abrir no navegador de arquivos"
                             title="Abrir no navegador de arquivos"
                             onClick={() => void byomApi.revealArtifact(art.id)}
-                            className="shrink-0 rounded p-1 text-ink-secondary hover:bg-sunken hover:text-ink"
+                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded text-ink-secondary hover:bg-sunken hover:text-ink"
                           >
                             <FolderOpen className="h-3.5 w-3.5" />
                           </button>
                         </div>
-                        <audio controls src={art.url} className="w-full" />
+                        <audio controls preload="metadata" src={art.url} className="w-full" />
                       </div>
                     ) : (
                       <div
@@ -883,6 +1029,8 @@ export function AgentView({
                           <img
                             src={art.url}
                             alt={art.prompt ?? "Imagem gerada"}
+                            loading="lazy"
+                            decoding="async"
                             className="h-40 w-full object-cover"
                           />
                         </button>
@@ -895,7 +1043,7 @@ export function AgentView({
                             aria-label="Abrir no navegador de arquivos"
                             title="Abrir no navegador de arquivos"
                             onClick={() => void byomApi.revealArtifact(art.id)}
-                            className="shrink-0 rounded p-1 text-ink-secondary hover:bg-sunken hover:text-ink"
+                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded text-ink-secondary hover:bg-sunken hover:text-ink"
                           >
                             <FolderOpen className="h-3.5 w-3.5" />
                           </button>
@@ -929,8 +1077,8 @@ export function AgentView({
                     [{res.tool}] {res.content}
                   </div>
                 ))}
-                {liveText ? (
-                  <MarkdownView content={liveText} />
+                {deferredLiveText ? (
+                  <MarkdownView content={deferredLiveText} />
                 ) : (
                   <p className="text-xs text-ink-muted">Processando turno do agente...</p>
                 )}
@@ -948,7 +1096,10 @@ export function AgentView({
             ))}
 
             {turnError && (
-              <div className="rounded-lg border border-danger-border bg-danger-bg px-4 py-2.5 text-xs text-danger">
+              <div
+                role="alert"
+                className="rounded-lg border border-danger-border bg-danger-bg px-4 py-2.5 text-xs text-danger"
+              >
                 {turnError}
               </div>
             )}
@@ -987,6 +1138,7 @@ export function AgentView({
                   <ImagePlus className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
                   <input
                     type="text"
+                    aria-label="Caminho da imagem de referência"
                     value={attachmentInput}
                     onChange={(e) => setAttachmentInput(e.target.value)}
                     onKeyDown={(e) => {
@@ -1003,6 +1155,7 @@ export function AgentView({
               )}
 
               <textarea
+                aria-label="Mensagem para o agente"
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
                 onKeyDown={(e) => {
@@ -1039,7 +1192,7 @@ export function AgentView({
                   <button
                     type="button"
                     onClick={() => void handleCancel()}
-                    className="inline-flex items-center gap-1.5 rounded-md bg-danger px-3.5 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90"
+                    className="inline-flex items-center gap-1.5 rounded-md bg-danger px-3.5 py-1.5 text-xs font-semibold text-on-color transition-opacity hover:opacity-90"
                   >
                     <Square className="h-3 w-3 fill-current" />
                     Cancelar
@@ -1049,7 +1202,7 @@ export function AgentView({
                     type="button"
                     disabled={!prompt.trim()}
                     onClick={() => void handleSend()}
-                    className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-hover disabled:opacity-40"
+                    className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3.5 py-1.5 text-xs font-semibold text-on-color transition-colors hover:bg-accent-hover disabled:opacity-40"
                   >
                     <Send className="h-3.5 w-3.5" />
                     Enviar
