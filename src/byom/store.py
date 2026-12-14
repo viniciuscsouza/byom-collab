@@ -362,6 +362,11 @@ class AppStore:
             ).fetchone()
         return None if row is None else self._row_to_artifact(row)
 
+    def delete_artifact(self, artifact_id: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM artifacts WHERE id = ?", (artifact_id,))
+        return cur.rowcount > 0
+
     def list_artifacts(
         self,
         *,

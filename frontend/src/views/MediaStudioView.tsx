@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
-import { FolderOpen, Image as ImageIcon, Mic, Sparkles, Upload, Volume2 } from "lucide-react";
+import {
+  AlertTriangle,
+  FolderOpen,
+  Image as ImageIcon,
+  Mic,
+  Sparkles,
+  Trash2,
+  Upload,
+  Volume2,
+} from "lucide-react";
 import { byomApi } from "../api/client";
 import type { Artifact, SessionSnapshot, VoicesPayload } from "../api/types";
 import { MediaLightbox } from "../components/MediaLightbox";
@@ -25,6 +34,8 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [filterKind, setFilterKind] = useState<"all" | "image" | "audio">("all");
   const [busy, setBusy] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<Artifact | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [galleryNotice, setGalleryNotice] = useState<string | null>(null);
   const [galleryError, setGalleryError] = useState<string | null>(null);
@@ -56,6 +67,17 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
       }
     });
   }, [voice]);
+
+  useEffect(() => {
+    if (!pendingDelete) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !deletingId) {
+        setPendingDelete(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [pendingDelete, deletingId]);
 
   const handleGenerateImage = async () => {
     if (!prompt.trim() || busy) return;
@@ -132,6 +154,26 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
       setGalleryError(
         err instanceof Error ? err.message : "Não foi possível revelar o arquivo.",
       );
+    }
+  };
+
+  const handleDeleteArtifact = async (art: Artifact) => {
+    if (deletingId) return;
+    setGalleryError(null);
+    setGalleryNotice(null);
+    setDeletingId(art.id);
+    try {
+      await byomApi.deleteArtifact(art.id);
+      setArtifacts((prev) => prev.filter((item) => item.id !== art.id));
+      if (lightbox?.url === art.url) setLightbox(null);
+      setGalleryNotice("Artefato removido.");
+    } catch (err) {
+      setGalleryError(
+        err instanceof Error ? err.message : "Não foi possível remover o artefato.",
+      );
+    } finally {
+      setDeletingId(null);
+      setPendingDelete(null);
     }
   };
 
@@ -429,18 +471,30 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
               art.kind === "audio" ? (
                 <div key={art.id} className="rounded-lg border border-line bg-raised p-3.5">
                   <div className="mb-2 flex items-center justify-between gap-2">
-                    <div className="truncate text-xs font-medium text-ink">
+                    <div className="min-w-0 flex-1 truncate text-xs font-medium text-ink">
                       {art.prompt || "Áudio TTS"}
                     </div>
-                    <button
-                      type="button"
-                      aria-label="Abrir no navegador de arquivos"
-                      title="Abrir no navegador de arquivos"
-                      onClick={() => void handleRevealArtifact(art.id)}
-                      className="shrink-0 rounded p-1 text-ink-secondary transition-colors hover:bg-sunken hover:text-ink"
-                    >
-                      <FolderOpen className="h-3.5 w-3.5" />
-                    </button>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        aria-label="Abrir no navegador de arquivos"
+                        title="Abrir no navegador de arquivos"
+                        onClick={() => void handleRevealArtifact(art.id)}
+                        className="rounded p-1 text-ink-secondary transition-colors hover:bg-sunken hover:text-ink"
+                      >
+                        <FolderOpen className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Remover artefato"
+                        title="Remover arquivo e registro do artefato"
+                        disabled={deletingId !== null}
+                        onClick={() => setPendingDelete(art)}
+                        className="rounded p-1 text-ink-secondary transition-colors hover:bg-danger-bg hover:text-danger disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
                   <audio controls src={art.url} className="w-full" />
                   <div className="mt-2 truncate font-mono text-[10px] text-ink-muted">
@@ -472,15 +526,27 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
                         {art.path}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      aria-label="Abrir no navegador de arquivos"
-                      title="Abrir no navegador de arquivos"
-                      onClick={() => void handleRevealArtifact(art.id)}
-                      className="shrink-0 rounded-md border border-line bg-panel p-1.5 text-ink-secondary transition-colors hover:bg-sunken hover:text-ink"
-                    >
-                      <FolderOpen className="h-3.5 w-3.5" />
-                    </button>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        aria-label="Abrir no navegador de arquivos"
+                        title="Abrir no navegador de arquivos"
+                        onClick={() => void handleRevealArtifact(art.id)}
+                        className="rounded-md border border-line bg-panel p-1.5 text-ink-secondary transition-colors hover:bg-sunken hover:text-ink"
+                      >
+                        <FolderOpen className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Remover artefato"
+                        title="Remover arquivo e registro do artefato"
+                        disabled={deletingId !== null}
+                        onClick={() => setPendingDelete(art)}
+                        className="rounded-md border border-line bg-panel p-1.5 text-ink-secondary transition-colors hover:bg-danger-bg hover:text-danger disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               ),
@@ -488,6 +554,65 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
           </div>
         )}
       </section>
+
+      {pendingDelete && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-artifact-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          onClick={() => {
+            if (!deletingId) setPendingDelete(null);
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-lg border border-line bg-raised p-4 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-danger-border bg-danger-bg text-danger">
+                <AlertTriangle className="h-4 w-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h2 id="delete-artifact-title" className="text-sm font-semibold text-ink">
+                  Remover artefato?
+                </h2>
+                <p className="mt-1 text-xs text-ink-secondary">
+                  O arquivo será apagado do disco e removido da galeria. Esta ação não pode ser
+                  desfeita.
+                </p>
+                <div className="mt-3 rounded-md border border-line bg-panel px-3 py-2">
+                  <div className="truncate text-xs font-medium text-ink">
+                    {pendingDelete.prompt || "Artefato sem descrição"}
+                  </div>
+                  <div className="mt-0.5 truncate font-mono text-[10px] text-ink-muted">
+                    {pendingDelete.path}
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={deletingId !== null}
+                onClick={() => setPendingDelete(null)}
+                className="rounded-md border border-line-strong bg-raised px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:text-ink disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={deletingId !== null}
+                onClick={() => void handleDeleteArtifact(pendingDelete)}
+                className="inline-flex items-center gap-1.5 rounded-md bg-danger px-3 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {deletingId ? "Removendo..." : "Remover"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <MediaLightbox
         url={lightbox?.url ?? null}

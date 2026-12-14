@@ -533,6 +533,34 @@ def _artifact_payload(artifact: store.Artifact) -> dict[str, Any]:
     return data
 
 
+def _list_present_artifacts(
+    app_store: store.AppStore,
+    *,
+    kind: str | None = None,
+    conversation_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """Lista artefatos cujo arquivo ainda existe; descarta registros órfãos."""
+    present: list[dict[str, Any]] = []
+    for artifact in app_store.list_artifacts(kind=kind, conversation_id=conversation_id):
+        if Path(artifact.path).is_file():
+            present.append(_artifact_payload(artifact))
+        else:
+            app_store.delete_artifact(artifact.id)
+    return present
+
+
+def _authorized_artifact_path(artifact: store.Artifact, state: ServerState) -> Path:
+    path = Path(artifact.path).resolve()
+    byom_root = config.byom_home().resolve()
+    ws_root = _workspace_root(state)
+    allowed = _is_within(path, byom_root) or (
+        ws_root is not None and _is_within(path, ws_root)
+    )
+    if not allowed:
+        raise HTTPException(status_code=403, detail="Caminho de artefato não autorizado.")
+    return path
+
+
 def _serialize_approval(approval: Any) -> dict[str, Any]:
     return {
         "id": approval.id,
@@ -1325,10 +1353,7 @@ def create_app(
         approvals = [
             _serialize_approval(a) for a in state.list_pending_approvals(conversation_id)
         ]
-        artifacts = [
-            _artifact_payload(a)
-            for a in state.store.list_artifacts(conversation_id=conversation_id)
-        ]
+        artifacts = _list_present_artifacts(state.store, conversation_id=conversation_id)
         return {
             "conversation": asdict(conv),
             "messages": messages,
@@ -1697,8 +1722,10 @@ def create_app(
         kind: str | None = None,
         conversation_id: str | None = None,
     ) -> dict[str, Any]:
-        items = state.store.list_artifacts(kind=kind, conversation_id=conversation_id)
-        return {"artifacts": [_artifact_payload(item) for item in items]}
+        items = _list_present_artifacts(
+            state.store, kind=kind, conversation_id=conversation_id
+        )
+        return {"artifacts": items}
 
     @app.post("/api/artifacts/open-folder")
     async def api_open_artifacts_folder(
@@ -1714,19 +1741,29 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"opened": str(opened)}
 
+    @app.delete("/api/artifacts/{artifact_id}")
+    async def api_delete_artifact(artifact_id: str) -> dict[str, Any]:
+        art = state.store.get_artifact(artifact_id)
+        if art is None:
+            raise HTTPException(status_code=404, detail="Artefato não encontrado.")
+        path = _authorized_artifact_path(art, state)
+        if path.is_file():
+            try:
+                path.unlink()
+            except OSError as exc:
+                raise HTTPException(
+                    status_code=500,
+                    detail=f"Não foi possível remover o arquivo {path.name}: {exc}",
+                ) from exc
+        state.store.delete_artifact(artifact_id)
+        return {"deleted": True, "id": artifact_id}
+
     @app.post("/api/artifacts/{artifact_id}/reveal")
     async def api_reveal_artifact(artifact_id: str) -> dict[str, Any]:
         art = state.store.get_artifact(artifact_id)
         if art is None:
             raise HTTPException(status_code=404, detail="Artefato não encontrado.")
-        path = Path(art.path).resolve()
-        byom_root = config.byom_home().resolve()
-        ws_root = _workspace_root(state)
-        allowed = _is_within(path, byom_root) or (
-            ws_root is not None and _is_within(path, ws_root)
-        )
-        if not allowed:
-            raise HTTPException(status_code=403, detail="Caminho de artefato não autorizado.")
+        path = _authorized_artifact_path(art, state)
         target = path if path.is_file() else path.parent
         if not target.exists():
             raise HTTPException(status_code=404, detail="Arquivo do artefato não existe em disco.")
@@ -1741,14 +1778,7 @@ def create_app(
         art = state.store.get_artifact(artifact_id)
         if art is None:
             raise HTTPException(status_code=404, detail="Artefato não encontrado.")
-        path = Path(art.path).resolve()
-        byom_root = config.byom_home().resolve()
-        ws_root = _workspace_root(state)
-        allowed = _is_within(path, byom_root) or (
-            ws_root is not None and _is_within(path, ws_root)
-        )
-        if not allowed:
-            raise HTTPException(status_code=403, detail="Caminho de artefato não autorizado.")
+        path = _authorized_artifact_path(art, state)
         if not path.is_file():
             raise HTTPException(status_code=404, detail="Arquivo do artefato não existe em disco.")
         return FileResponse(path, media_type=art.mime_type, filename=path.name)

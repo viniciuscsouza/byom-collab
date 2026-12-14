@@ -75,4 +75,70 @@ describe("MediaStudioView — Galeria de artefatos no navegador de arquivos", ()
       expect(revealSpy).toHaveBeenCalledTimes(1);
     });
   });
+
+  it("confirma a remoção de um artefato pelo modal antes de apagar", async () => {
+    document.head.innerHTML = '<meta name="byom-token" content="tok-media">';
+    const deleteSpy = vi.fn();
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input.toString();
+        const method = init?.method ?? "GET";
+
+        if (url === "/api/media/audio/voices") {
+          return jsonResp({ voices: ["vivian"], languages: ["Portuguese"], live: false, warning: null });
+        }
+        if (url === "/api/artifacts" && method === "GET") {
+          return jsonResp({
+            artifacts: [
+              {
+                id: "art_1",
+                conversation_id: null,
+                kind: "image",
+                path: "/tmp/byom/images/art_1.png",
+                mime_type: "image/png",
+                prompt: "Paisagem teste",
+                metadata: {},
+                created_at: "2026-12-13T12:00:00Z",
+                url: "/api/artifacts/art_1/content",
+                exists: true,
+              },
+            ],
+          });
+        }
+        if (url === "/api/artifacts/art_1" && method === "DELETE") {
+          deleteSpy();
+          return jsonResp({ deleted: true, id: "art_1" });
+        }
+        return jsonResp({});
+      }),
+    );
+
+    render(<MediaStudioView session={null} />);
+
+    expect(await screen.findByText("Paisagem teste")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Remover artefato" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(deleteSpy).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByText("Paisagem teste")).toBeInTheDocument();
+    expect(deleteSpy).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Remover artefato" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Remover" }));
+
+    await waitFor(() => {
+      expect(deleteSpy).toHaveBeenCalledTimes(1);
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(screen.queryByText("Paisagem teste")).not.toBeInTheDocument();
+    expect(screen.getByText("Artefato removido.")).toBeInTheDocument();
+  });
 });

@@ -335,4 +335,9 @@ export const byomApi = {
     apiFetch<{ opened: string }>(`/api/artifacts/${encodeURIComponent(artifactId)}/reveal`, {
       method: "POST",
     }),
+  deleteArtifact: (artifactId: string) =>
+    apiFetch<{ deleted: boolean; id: string }>(
+      `/api/artifacts/${encodeURIComponent(artifactId)}`,
+      { method: "DELETE" },
+    ),
 };

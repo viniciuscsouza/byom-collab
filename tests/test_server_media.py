@@ -107,6 +107,96 @@ def test_geracao_e_edicao_de_imagem_e_artefatos(tmp_path: Path):
     assert config.byom_home().is_dir()
 
 
+def test_galeria_ignora_artefatos_sem_arquivo_em_disco(tmp_path: Path):
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, json={"data": [{"b64_json": base64.b64encode(PNG_1X1).decode()}]}
+        )
+
+    db = store.AppStore(tmp_path / "app.db")
+    runner = AgentRunner(app_store=db, checkpoints_path=tmp_path / "cp.db")
+    app = create_app(
+        port=4173,
+        ui_token=TOKEN,
+        app_store=db,
+        local_manager=runner.local_manager,
+        agent_runner=runner,
+        ui_dist_dir=tmp_path / "no-dist",
+        media_transport=httpx.MockTransport(handler),
+    )
+    client = TestClient(app, base_url="http://127.0.0.1:4173")
+
+    gen = client.post(
+        "/api/media/images/generate",
+        json={"prompt": "cidade à noite"},
+        headers=HEADERS,
+    )
+    assert gen.status_code == 200
+    artifact = gen.json()["artifact"]
+    Path(artifact["path"]).unlink()
+
+    listed = client.get("/api/artifacts", headers=HEADERS)
+    assert listed.status_code == 200
+    assert listed.json()["artifacts"] == []
+    assert db.get_artifact(artifact["id"]) is None
+
+
+def test_remocao_de_artefato_apaga_arquivo_e_registro(tmp_path: Path):
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, json={"data": [{"b64_json": base64.b64encode(PNG_1X1).decode()}]}
+        )
+
+    db = store.AppStore(tmp_path / "app.db")
+    runner = AgentRunner(app_store=db, checkpoints_path=tmp_path / "cp.db")
+    app = create_app(
+        port=4173,
+        ui_token=TOKEN,
+        app_store=db,
+        local_manager=runner.local_manager,
+        agent_runner=runner,
+        ui_dist_dir=tmp_path / "no-dist",
+        media_transport=httpx.MockTransport(handler),
+    )
+    client = TestClient(app, base_url="http://127.0.0.1:4173")
+
+    gen = client.post(
+        "/api/media/images/generate",
+        json={"prompt": "praia ao pôr do sol"},
+        headers=HEADERS,
+    )
+    assert gen.status_code == 200
+    artifact = gen.json()["artifact"]
+    artifact_path = Path(artifact["path"])
+    assert artifact_path.is_file()
+
+    removed = client.delete(f"/api/artifacts/{artifact['id']}", headers=HEADERS)
+    assert removed.status_code == 200
+    assert removed.json() == {"deleted": True, "id": artifact["id"]}
+    assert not artifact_path.exists()
+    assert db.get_artifact(artifact["id"]) is None
+    assert client.get(artifact["url"], headers=HEADERS).status_code == 404
+    assert client.delete(f"/api/artifacts/{artifact['id']}", headers=HEADERS).status_code == 404
+
+    outside_file = tmp_path / "fora.png"
+    outside_file.write_bytes(PNG_1X1)
+    outside_art = db.add_artifact(
+        kind="image", path=outside_file, mime_type="image/png", prompt="fora"
+    )
+    forbidden = client.delete(f"/api/artifacts/{outside_art.id}", headers=HEADERS)
+    assert forbidden.status_code == 403
+    assert outside_file.is_file()
+    assert db.get_artifact(outside_art.id) is not None
+
+    stale_path = config.byom_home() / "images" / "ja-apagada.png"
+    stale_art = db.add_artifact(
+        kind="image", path=stale_path, mime_type="image/png", prompt="órfão"
+    )
+    stale_removed = client.delete(f"/api/artifacts/{stale_art.id}", headers=HEADERS)
+    assert stale_removed.status_code == 200
+    assert db.get_artifact(stale_art.id) is None
+
+
 def test_audio_speech_e_voices_com_fallback_offline(tmp_path: Path):
     def live_handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/v1/audio/speech":
