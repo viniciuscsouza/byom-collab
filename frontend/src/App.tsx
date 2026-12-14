@@ -37,6 +37,7 @@ export function App() {
   const [workspace, setWorkspace] = useState<string | null>(null);
   const [agentModeOverride, setAgentModeOverride] = useState<BrainMode | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [globalError, setGlobalError] = useState<string | null>(null);
 
   const refreshGlobal = useCallback(async (probeColab = false) => {
     setRefreshing(true);
@@ -49,6 +50,11 @@ export function App() {
       setSession(sess);
       setLocalLlm(local);
       setWorkspace(ws.path);
+      setGlobalError(null);
+    } catch (err) {
+      setGlobalError(
+        err instanceof Error ? err.message : "Não foi possível atualizar o estado do Byom.",
+      );
     } finally {
       setRefreshing(false);
     }
@@ -180,8 +186,10 @@ export function App() {
 
             <button
               type="button"
+              disabled={refreshing}
+              aria-busy={refreshing}
               onClick={() => void refreshGlobal(false)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line bg-raised px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:border-line-strong hover:text-ink"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line bg-raised px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:border-line-strong hover:text-ink disabled:opacity-60"
               aria-label="Atualizar estado"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
@@ -190,6 +198,22 @@ export function App() {
           </div>
         </div>
       </header>
+
+      {globalError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 border-b border-danger-border bg-danger-bg px-4 py-2 text-xs text-danger"
+        >
+          <span>Falha ao atualizar o estado: {globalError}</span>
+          <button
+            type="button"
+            onClick={() => void refreshGlobal(false)}
+            className="shrink-0 rounded-md border border-danger-border bg-raised px-2.5 py-1 text-xs font-semibold text-danger hover:bg-danger-bg"
+          >
+            Tentar novamente
+          </button>
+        </div>
+      )}
 
       {/* Conteúdo principal */}
       {activeTab === "agent" ? (

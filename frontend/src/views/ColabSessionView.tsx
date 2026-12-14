@@ -49,7 +49,17 @@ export function ColabSessionView({
 
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [tasksLoading, setTasksLoading] = useState(true);
+  const [gpusLoading, setGpusLoading] = useState(true);
+  const [modelsLoading, setModelsLoading] = useState(true);
+  const [tasksError, setTasksError] = useState<string | null>(null);
+  const [gpusError, setGpusError] = useState<string | null>(null);
+  const [modelsError, setModelsError] = useState<string | null>(null);
+  const [probing, setProbing] = useState(false);
+  const [applyingProfileId, setApplyingProfileId] = useState<string | null>(null);
+  const [stopping, setStopping] = useState(false);
   const logPreRef = useRef<HTMLPreElement | null>(null);
+  const modelsRequestRef = useRef(0);
 
   const fallbackUp = useColabSessionUp(session, onRefreshSession, !upController);
   const up = upController ?? fallbackUp;
@@ -60,37 +70,81 @@ export function ColabSessionView({
     }
   }, [up.logs.length]);
 
-  useEffect(() => {
-    void byomApi.getTasks().then((res) => setTasks(res.tasks));
+  const loadTasks = useCallback(async () => {
+    setTasksLoading(true);
+    try {
+      const res = await byomApi.getTasks();
+      setTasks(res.tasks);
+      setTasksError(null);
+    } catch (err) {
+      setTasksError(err instanceof Error ? err.message : "Não foi possível carregar as tarefas.");
+    } finally {
+      setTasksLoading(false);
+    }
   }, []);
 
-  useEffect(() => {
-    void byomApi.getGpus(selectedTask).then((res) => setGpus(res.gpus));
+  const loadGpus = useCallback(async () => {
+    if (!selectedTask) return;
+    setGpusLoading(true);
+    try {
+      const res = await byomApi.getGpus(selectedTask);
+      setGpus(res.gpus);
+      setGpusError(null);
+    } catch (err) {
+      setGpusError(err instanceof Error ? err.message : "Não foi possível carregar as GPUs.");
+    } finally {
+      setGpusLoading(false);
+    }
   }, [selectedTask]);
+
+  useEffect(() => {
+    void loadTasks();
+  }, [loadTasks]);
+
+  useEffect(() => {
+    void loadGpus();
+  }, [loadGpus]);
 
   const modelKey = (m: CatalogModel): string => `${m.model_id}::${m.variant_id}`;
 
   const loadModels = useCallback(async () => {
-    if (!selectedGpu) return;
-    const res = await byomApi.getModels(selectedGpu, selectedTask);
-    setModels(res.models);
-    setSelectedFamily("Todas");
-    setSelectedKey((prev) => {
-      if (prev && res.models.some((m) => `${m.model_id}::${m.variant_id}` === prev)) {
-        return prev;
-      }
-      const activeMatch =
-        session?.cfg.profile &&
-        res.models.find((m) => m.profile_id && m.profile_id === session.cfg.profile);
-      if (activeMatch) return `${activeMatch.model_id}::${activeMatch.variant_id}`;
-      const recMatch =
-        res.recommended_profile_id &&
-        res.models.find((m) => m.profile_id && m.profile_id === res.recommended_profile_id);
-      if (recMatch) return `${recMatch.model_id}::${recMatch.variant_id}`;
-      const firstWithProfile = res.models.find((m) => Boolean(m.profile_id));
-      const fallback = firstWithProfile ?? res.models[0];
-      return fallback ? `${fallback.model_id}::${fallback.variant_id}` : "";
-    });
+    if (!selectedGpu) {
+      setModels([]);
+      setModelsLoading(false);
+      return;
+    }
+    const requestId = ++modelsRequestRef.current;
+    setModelsLoading(true);
+    try {
+      const res = await byomApi.getModels(selectedGpu, selectedTask);
+      if (requestId !== modelsRequestRef.current) return;
+      setModels(res.models);
+      setModelsError(null);
+      setSelectedFamily("Todas");
+      setSelectedKey((prev) => {
+        if (prev && res.models.some((m) => `${m.model_id}::${m.variant_id}` === prev)) {
+          return prev;
+        }
+        const activeMatch =
+          session?.cfg.profile &&
+          res.models.find((m) => m.profile_id && m.profile_id === session.cfg.profile);
+        if (activeMatch) return `${activeMatch.model_id}::${activeMatch.variant_id}`;
+        const recMatch =
+          res.recommended_profile_id &&
+          res.models.find((m) => m.profile_id && m.profile_id === res.recommended_profile_id);
+        if (recMatch) return `${recMatch.model_id}::${recMatch.variant_id}`;
+        const firstWithProfile = res.models.find((m) => Boolean(m.profile_id));
+        const fallback = firstWithProfile ?? res.models[0];
+        return fallback ? `${fallback.model_id}::${fallback.variant_id}` : "";
+      });
+    } catch (err) {
+      if (requestId !== modelsRequestRef.current) return;
+      setModelsError(
+        err instanceof Error ? err.message : "Não foi possível carregar o catálogo de modelos.",
+      );
+    } finally {
+      if (requestId === modelsRequestRef.current) setModelsLoading(false);
+    }
   }, [selectedGpu, selectedTask, session?.cfg.profile]);
 
   useEffect(() => {
@@ -115,10 +169,26 @@ export function ColabSessionView({
     [filteredModels, selectedKey],
   );
 
+  const handleProbe = async () => {
+    if (probing) return;
+    setErrorMessage(null);
+    setStatusMessage(null);
+    setProbing(true);
+    try {
+      await onRefreshSession(true);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Falha ao sondar o Colab.");
+    } finally {
+      setProbing(false);
+    }
+  };
+
   const handleApplyProfile = async (profileId: string) => {
+    if (applyingProfileId) return;
     setErrorMessage(null);
     setStatusMessage(null);
     up.clearFeedback();
+    setApplyingProfileId(profileId);
     try {
       const res = await byomApi.configureSession(profileId);
       setStatusMessage(`Perfil aplicado: ${res.profile_name} (${res.profile_id}).`);
@@ -126,6 +196,8 @@ export function ColabSessionView({
       await loadModels();
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Erro ao aplicar perfil.");
+    } finally {
+      setApplyingProfileId(null);
     }
   };
 
@@ -136,9 +208,11 @@ export function ColabSessionView({
   };
 
   const handleStopDown = async () => {
+    if (stopping) return;
     setErrorMessage(null);
     setStatusMessage(null);
     up.clearFeedback();
+    setStopping(true);
     try {
       const res = await byomApi.stopSessionDown();
       setStatusMessage(
@@ -149,6 +223,8 @@ export function ColabSessionView({
       await onRefreshSession(true);
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Falha ao encerrar sessão.");
+    } finally {
+      setStopping(false);
     }
   };
 
@@ -191,15 +267,18 @@ export function ColabSessionView({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => void onRefreshSession(true)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-raised px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-sunken"
+              disabled={probing}
+              aria-busy={probing}
+              onClick={() => void handleProbe()}
+              className="inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-raised px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-sunken disabled:opacity-50"
             >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Sondar Colab
+              <RefreshCw className={`h-3.5 w-3.5 ${probing ? "animate-spin" : ""}`} />
+              {probing ? "Sondando..." : "Sondar Colab"}
             </button>
             <button
               type="button"
               disabled={up.running}
+              aria-busy={up.running}
               onClick={() => void handleStartUp(false)}
               className="inline-flex items-center gap-1.5 rounded-md bg-ok px-3.5 py-1.5 text-xs font-semibold text-on-color transition-opacity hover:opacity-90 disabled:opacity-50"
             >
@@ -217,11 +296,13 @@ export function ColabSessionView({
             </button>
             <button
               type="button"
+              disabled={stopping}
+              aria-busy={stopping}
               onClick={() => void handleStopDown()}
-              className="inline-flex items-center gap-1.5 rounded-md bg-danger px-3.5 py-1.5 text-xs font-semibold text-on-color transition-opacity hover:opacity-90"
+              className="inline-flex items-center gap-1.5 rounded-md bg-danger px-3.5 py-1.5 text-xs font-semibold text-on-color transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               <PowerOff className="h-3.5 w-3.5" />
-              Encerrar sessão
+              {stopping ? "Encerrando..." : "Encerrar sessão"}
             </button>
           </div>
         </div>
@@ -303,12 +384,18 @@ export function ColabSessionView({
         )}
 
         {activeStatus && (
-          <div className="rounded-lg border border-ok-border bg-ok-bg px-3.5 py-2 text-xs font-medium text-ok">
+          <div
+            role="status"
+            className="rounded-lg border border-ok-border bg-ok-bg px-3.5 py-2 text-xs font-medium text-ok"
+          >
             {activeStatus}
           </div>
         )}
         {activeError && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-danger-border bg-danger-bg px-3.5 py-2.5 text-xs text-danger">
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-danger-border bg-danger-bg px-3.5 py-2.5 text-xs text-danger"
+          >
             <span>{activeError}</span>
             {onOpenEnvironment && /(ssh|chave|ambiente)/i.test(activeError) && (
               <button
@@ -335,6 +422,28 @@ export function ColabSessionView({
         {/* 1. Tarefas */}
         <div>
           <div className="mb-2 text-xs font-semibold text-ink-secondary">1. Selecionar tarefa</div>
+          {tasksLoading ? (
+            <div
+              role="status"
+              className="rounded-lg border border-dashed border-line bg-panel px-4 py-5 text-center text-xs text-ink-secondary"
+            >
+              Carregando tarefas...
+            </div>
+          ) : tasksError ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger"
+            >
+              <span>{tasksError}</span>
+              <button
+                type="button"
+                onClick={() => void loadTasks()}
+                className="shrink-0 rounded border border-danger-border bg-raised px-2 py-0.5 text-[11px] font-semibold text-danger hover:bg-danger-bg"
+              >
+                Tentar novamente
+              </button>
+            </div>
+          ) : (
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
             {tasks.map((task) => {
               const selected = task.id === selectedTask;
@@ -362,11 +471,34 @@ export function ColabSessionView({
               );
             })}
           </div>
+          )}
         </div>
 
         {/* 2. GPUs */}
         <div>
           <div className="mb-2 text-xs font-semibold text-ink-secondary">2. Selecionar GPU</div>
+          {gpusLoading ? (
+            <div
+              role="status"
+              className="rounded-lg border border-dashed border-line bg-panel px-4 py-5 text-center text-xs text-ink-secondary"
+            >
+              Carregando GPUs disponíveis...
+            </div>
+          ) : gpusError ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger"
+            >
+              <span>{gpusError}</span>
+              <button
+                type="button"
+                onClick={() => void loadGpus()}
+                className="shrink-0 rounded border border-danger-border bg-raised px-2 py-0.5 text-[11px] font-semibold text-danger hover:bg-danger-bg"
+              >
+                Tentar novamente
+              </button>
+            </div>
+          ) : (
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {gpus.map((gpu) => {
               const selected = gpu.id === selectedGpu;
@@ -395,6 +527,7 @@ export function ColabSessionView({
               );
             })}
           </div>
+          )}
         </div>
 
         {/* 3 & 4. Família + Lista contínua e 5. Detalhes */}
@@ -423,8 +556,29 @@ export function ColabSessionView({
               </div>
             </div>
 
+            {modelsError && (
+              <div
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger"
+              >
+                <span>{modelsError}</span>
+                <button
+                  type="button"
+                  onClick={() => void loadModels()}
+                  className="shrink-0 rounded border border-danger-border bg-raised px-2 py-0.5 text-[11px] font-semibold text-danger hover:bg-danger-bg"
+                >
+                  Tentar novamente
+                </button>
+              </div>
+            )}
+
             <div className="max-h-[440px] divide-y divide-line overflow-y-auto rounded-lg border border-line bg-raised">
-              {filteredModels.map((m) => {
+              {modelsLoading && (
+                <div role="status" className="p-6 text-center text-xs text-ink-secondary">
+                  Carregando catálogo de modelos...
+                </div>
+              )}
+              {!modelsLoading && filteredModels.map((m) => {
                 const key = modelKey(m);
                 const isSelected = selectedModel ? modelKey(selectedModel) === key : false;
                 return (
@@ -480,12 +634,15 @@ export function ColabSessionView({
                       <div className="flex items-center justify-end px-3.5 pt-0.5 pb-3">
                         <button
                           type="button"
-                          disabled={!m.profile_id}
+                          disabled={!m.profile_id || applyingProfileId !== null}
+                          aria-busy={applyingProfileId === m.profile_id}
                           onClick={() => void handleApplyProfile(m.profile_id)}
                           className="inline-flex w-full items-center justify-center rounded-md bg-accent px-3 py-1.5 text-xs font-semibold text-on-color transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
                         >
                           {m.profile_id
-                            ? `Aplicar perfil (${m.profile_id})`
+                            ? applyingProfileId === m.profile_id
+                              ? "Aplicando perfil..."
+                              : `Aplicar perfil (${m.profile_id})`
                             : "Sem perfil .toml configurável"}
                         </button>
                       </div>
@@ -493,7 +650,7 @@ export function ColabSessionView({
                   </div>
                 );
               })}
-              {filteredModels.length === 0 && (
+              {!modelsLoading && filteredModels.length === 0 && (
                 <div className="p-6 text-center text-xs text-ink-muted">
                   Nenhuma variante compatível para este filtro.
                 </div>
@@ -507,7 +664,9 @@ export function ColabSessionView({
               <div className="mb-3 text-xs font-semibold text-ink-secondary">
                 Detalhes da variante
               </div>
-              {selectedModel ? (
+              {modelsLoading ? (
+                <p className="text-xs text-ink-secondary">Carregando modelos...</p>
+              ) : selectedModel ? (
                 <div className="space-y-3.5 text-xs">
                   <div>
                     <div className="text-sm font-semibold text-ink">{selectedModel.model_name}</div>

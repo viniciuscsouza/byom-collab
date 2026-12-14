@@ -19,7 +19,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { ApiError, byomApi, streamSse, type SseEvent } from "../api/client";
+import { byomApi, streamSse, type SseEvent } from "../api/client";
 import type {
   Artifact,
   BrainMode,
@@ -64,6 +64,9 @@ export function AgentView({
   initialMode = null,
 }: AgentViewProps) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [conversationsLoading, setConversationsLoading] = useState(true);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [railError, setRailError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -96,6 +99,7 @@ export function AgentView({
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const skipLoadForIdRef = useRef<string | null>(null);
+  const conversationsRequestRef = useRef(0);
 
   const [pickingWs, setPickingWs] = useState(false);
 
@@ -120,10 +124,23 @@ export function AgentView({
 
   const loadConversations = useCallback(
     async (query = search) => {
-      const data = await byomApi.listConversations(query);
-      setConversations(data.conversations);
-      if (data.conversations.length > 0 && !activeId) {
-        setActiveId(data.conversations[0].id);
+      const requestId = ++conversationsRequestRef.current;
+      setConversationsLoading(true);
+      try {
+        const data = await byomApi.listConversations(query);
+        if (requestId !== conversationsRequestRef.current) return;
+        setConversations(data.conversations);
+        setRailError(null);
+        if (data.conversations.length > 0 && !activeId) {
+          setActiveId(data.conversations[0].id);
+        }
+      } catch (err) {
+        if (requestId !== conversationsRequestRef.current) return;
+        setRailError(
+          err instanceof Error ? err.message : "Não foi possível carregar as conversas.",
+        );
+      } finally {
+        if (requestId === conversationsRequestRef.current) setConversationsLoading(false);
       }
     },
     [activeId, search],
@@ -131,13 +148,22 @@ export function AgentView({
 
   const loadDetail = useCallback(
     async (cid: string) => {
-      const detail = await byomApi.getConversation(cid);
-      setMessages(detail.messages);
-      setPendingApprovals(detail.pending_approvals);
-      setArtifacts(detail.artifacts);
-      setBrainMode(detail.conversation.brain_mode);
-      if (detail.conversation.workspace && !workspace) {
-        setWsInput(detail.conversation.workspace);
+      setDetailLoading(true);
+      try {
+        const detail = await byomApi.getConversation(cid);
+        setMessages(detail.messages);
+        setPendingApprovals(detail.pending_approvals);
+        setArtifacts(detail.artifacts);
+        setBrainMode(detail.conversation.brain_mode);
+        if (detail.conversation.workspace && !workspace) {
+          setWsInput(detail.conversation.workspace);
+        }
+      } catch (err) {
+        setTurnError(
+          err instanceof Error ? err.message : "Não foi possível carregar a conversa.",
+        );
+      } finally {
+        setDetailLoading(false);
       }
     },
     [workspace],
@@ -238,26 +264,36 @@ export function AgentView({
   };
 
   const handleCreateConversation = async () => {
-    const created = await byomApi.createConversation({
-      title: "Nova conversa",
-      brain_mode: brainMode,
-      workspace: workspace ?? undefined,
-    });
-    setConversations((prev) => [created.conversation, ...prev]);
-    setActiveId(created.conversation.id);
-    setMessages([]);
-    setPendingApprovals([]);
-    setArtifacts([]);
-    setLiveBrain(null);
-    setRailOpen(false);
+    setRailError(null);
+    try {
+      const created = await byomApi.createConversation({
+        title: "Nova conversa",
+        brain_mode: brainMode,
+        workspace: workspace ?? undefined,
+      });
+      setConversations((prev) => [created.conversation, ...prev]);
+      setActiveId(created.conversation.id);
+      setMessages([]);
+      setPendingApprovals([]);
+      setArtifacts([]);
+      setLiveBrain(null);
+      setRailOpen(false);
+    } catch (err) {
+      setRailError(err instanceof Error ? err.message : "Não foi possível criar a conversa.");
+    }
   };
 
   const handleDeleteConversation = async (cid: string) => {
-    await byomApi.deleteConversation(cid);
-    const remaining = conversations.filter((c) => c.id !== cid);
-    setConversations(remaining);
-    if (activeId === cid) {
-      setActiveId(remaining[0]?.id ?? null);
+    setRailError(null);
+    try {
+      await byomApi.deleteConversation(cid);
+      const remaining = conversations.filter((c) => c.id !== cid);
+      setConversations(remaining);
+      if (activeId === cid) {
+        setActiveId(remaining[0]?.id ?? null);
+      }
+    } catch (err) {
+      setRailError(err instanceof Error ? err.message : "Não foi possível excluir a conversa.");
     }
   };
 
@@ -266,16 +302,32 @@ export function AgentView({
       setRenamingId(null);
       return;
     }
-    const updated = await byomApi.patchConversation(cid, { title: renameText.trim() });
-    setConversations((prev) => prev.map((c) => (c.id === cid ? updated.conversation : c)));
-    setRenamingId(null);
+    setRailError(null);
+    try {
+      const updated = await byomApi.patchConversation(cid, { title: renameText.trim() });
+      setConversations((prev) => prev.map((c) => (c.id === cid ? updated.conversation : c)));
+      setRenamingId(null);
+    } catch (err) {
+      setRailError(err instanceof Error ? err.message : "Não foi possível renomear a conversa.");
+    }
   };
 
   const handleModeChange = async (next: BrainMode) => {
+    const previous = brainMode;
     setBrainMode(next);
     if (activeId) {
-      const updated = await byomApi.patchConversation(activeId, { brain_mode: next });
-      setConversations((prev) => prev.map((c) => (c.id === activeId ? updated.conversation : c)));
+      try {
+        const updated = await byomApi.patchConversation(activeId, { brain_mode: next });
+        setConversations((prev) =>
+          prev.map((c) => (c.id === activeId ? updated.conversation : c)),
+        );
+        setTurnError(null);
+      } catch (err) {
+        setBrainMode(previous);
+        setTurnError(
+          err instanceof Error ? err.message : "Não foi possível alterar o modo do cérebro.",
+        );
+      }
     }
   };
 
@@ -357,40 +409,40 @@ export function AgentView({
     const trimmed = prompt.trim();
     if (!trimmed || streaming) return;
 
-    let cid = activeId;
-    if (!cid) {
-      const created = await byomApi.createConversation({
-        title: trimmed.slice(0, 60),
-        brain_mode: brainMode,
-        workspace: workspace ?? undefined,
-      });
-      cid = created.conversation.id;
-      skipLoadForIdRef.current = cid;
-      setConversations((prev) => [created.conversation, ...prev]);
-      setActiveId(cid);
-    }
-
-    const optimisticUser: ChatMessage = {
-      id: `local-${Date.now()}`,
-      conversation_id: cid,
-      role: "user",
-      content: trimmed,
-      thinking: null,
-      brain_target: null,
-      brain_model: null,
-      tool_calls: [],
-      created_at: new Date().toISOString(),
-    };
-    setMessages((prev) => [...prev, optimisticUser]);
-    setPrompt("");
-    const attachedNow = [...attachments];
-    setAttachments([]);
-    setAttachBarOpen(false);
     setTurnError(null);
-    resetLiveBuffer();
-    setStreaming(true);
-
     try {
+      let cid = activeId;
+      if (!cid) {
+        const created = await byomApi.createConversation({
+          title: trimmed.slice(0, 60),
+          brain_mode: brainMode,
+          workspace: workspace ?? undefined,
+        });
+        cid = created.conversation.id;
+        skipLoadForIdRef.current = cid;
+        setConversations((prev) => [created.conversation, ...prev]);
+        setActiveId(cid);
+      }
+
+      const optimisticUser: ChatMessage = {
+        id: `local-${Date.now()}`,
+        conversation_id: cid,
+        role: "user",
+        content: trimmed,
+        thinking: null,
+        brain_target: null,
+        brain_model: null,
+        tool_calls: [],
+        created_at: new Date().toISOString(),
+      };
+      setMessages((prev) => [...prev, optimisticUser]);
+      setPrompt("");
+      const attachedNow = [...attachments];
+      setAttachments([]);
+      setAttachBarOpen(false);
+      resetLiveBuffer();
+      setStreaming(true);
+
       await streamSse(`/api/conversations/${cid}/messages`, {
         method: "POST",
         body: {
@@ -405,7 +457,7 @@ export function AgentView({
       await loadConversations();
       onRefreshGlobal();
     } catch (err) {
-      setTurnError(err instanceof ApiError ? err.message : "Falha na comunicação com o agente.");
+      setTurnError(err instanceof Error ? err.message : "Falha na comunicação com o agente.");
     } finally {
       setStreaming(false);
       resetLiveBuffer();
@@ -414,7 +466,11 @@ export function AgentView({
 
   const handleCancel = async () => {
     if (!activeId) return;
-    await byomApi.cancelTurn(activeId);
+    try {
+      await byomApi.cancelTurn(activeId);
+    } catch (err) {
+      setTurnError(err instanceof Error ? err.message : "Não foi possível cancelar a execução.");
+    }
   };
 
   const handleResolveApproval = async (
@@ -507,12 +563,30 @@ export function AgentView({
           </div>
         </div>
 
-        <div className="flex-1 space-y-0.5 overflow-y-auto px-2 py-1">
-          {conversations.length === 0 && (
-            <p className="px-3 py-6 text-center text-xs text-ink-muted">
-              Nenhuma conversa ainda. Envie uma mensagem para iniciar.
+        {railError && (
+          <p
+            role="alert"
+            className="mx-2 mb-1 rounded-md border border-danger-border bg-danger-bg px-2.5 py-1.5 text-[11px] text-danger"
+          >
+            {railError}
+          </p>
+        )}
+
+        <div
+          aria-busy={conversationsLoading}
+          className="flex-1 space-y-0.5 overflow-y-auto px-2 py-1"
+        >
+          {conversationsLoading && conversations.length === 0 ? (
+            <p role="status" className="px-3 py-6 text-center text-xs text-ink-muted">
+              Carregando conversas...
             </p>
-          )}
+          ) : conversations.length === 0 ? (
+            <p className="px-3 py-6 text-center text-xs text-ink-muted">
+              {search.trim()
+                ? `Nenhuma conversa encontrada para "${search.trim()}".`
+                : "Nenhuma conversa ainda. Envie uma mensagem para iniciar."}
+            </p>
+          ) : null}
           {conversations.map((conv) => {
             const selected = conv.id === activeId;
             return (
@@ -549,7 +623,7 @@ export function AgentView({
                     >
                       {conv.title}
                     </button>
-                    <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+                    <div className="flex shrink-0 items-center gap-0.5 opacity-100 transition-opacity md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100">
                       <button
                         type="button"
                         aria-label="Renomear conversa"
@@ -628,7 +702,11 @@ export function AgentView({
               Definir
             </button>
           </div>
-          {wsError && <p className="mt-1.5 text-[11px] text-danger">{wsError}</p>}
+          {wsError && (
+            <p role="alert" className="mt-1.5 text-[11px] text-danger">
+              {wsError}
+            </p>
+          )}
 
           {treeOpen && tree && (
             <div className="mt-2 max-h-44 overflow-y-auto rounded-md border border-line bg-raised p-1.5 text-[11px]">
@@ -772,7 +850,12 @@ export function AgentView({
           className="flex-1 overflow-y-auto px-4 py-6 sm:px-6"
         >
           <div className="mx-auto max-w-[760px] space-y-6">
-            {messages.length === 0 && !streaming && (
+            {detailLoading && messages.length === 0 && (
+              <p role="status" className="py-8 text-center text-xs text-ink-muted">
+                Carregando conversa...
+              </p>
+            )}
+            {messages.length === 0 && !streaming && !detailLoading && (
               <div className="pt-8 pb-4">
                 <div className="mb-3 inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-raised text-accent">
                   <Bot className="h-5 w-5" />
@@ -975,7 +1058,10 @@ export function AgentView({
             ))}
 
             {turnError && (
-              <div className="rounded-lg border border-danger-border bg-danger-bg px-4 py-2.5 text-xs text-danger">
+              <div
+                role="alert"
+                className="rounded-lg border border-danger-border bg-danger-bg px-4 py-2.5 text-xs text-danger"
+              >
                 {turnError}
               </div>
             )}

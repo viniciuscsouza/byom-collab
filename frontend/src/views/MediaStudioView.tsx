@@ -33,10 +33,12 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
   const [voicesPayload, setVoicesPayload] = useState<VoicesPayload | null>(null);
 
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
+  const [artifactsLoading, setArtifactsLoading] = useState(true);
   const [filterKind, setFilterKind] = useState<"all" | "image" | "audio">("all");
   const [busy, setBusy] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Artifact | null>(null);
+  const [formNotice, setFormNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [galleryNotice, setGalleryNotice] = useState<string | null>(null);
   const [galleryError, setGalleryError] = useState<string | null>(null);
@@ -56,8 +58,18 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
 
   const loadArtifacts = useCallback(async () => {
     const kindParam = filterKind === "all" ? undefined : filterKind;
-    const res = await byomApi.listArtifacts(kindParam);
-    setArtifacts(res.artifacts);
+    setArtifactsLoading(true);
+    try {
+      const res = await byomApi.listArtifacts(kindParam);
+      setArtifacts(res.artifacts);
+      setGalleryError(null);
+    } catch (err) {
+      setGalleryError(
+        err instanceof Error ? err.message : "Não foi possível carregar os artefatos.",
+      );
+    } finally {
+      setArtifactsLoading(false);
+    }
   }, [filterKind]);
 
   useEffect(() => {
@@ -65,18 +77,34 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
   }, [loadArtifacts]);
 
   useEffect(() => {
-    void byomApi.getVoices().then((res) => {
-      setVoicesPayload(res);
-      if (res.voices.length > 0 && !res.voices.includes(voice)) {
-        setVoice(res.voices[0]);
-      }
-    });
-  }, [voice]);
+    let cancelled = false;
+    void byomApi
+      .getVoices()
+      .then((res) => {
+        if (cancelled) return;
+        setVoicesPayload(res);
+        setVoice((prev) =>
+          res.voices.length > 0 && !res.voices.includes(prev) ? res.voices[0] : prev,
+        );
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setError(
+          err instanceof Error
+            ? `Não foi possível carregar as vozes: ${err.message}`
+            : "Não foi possível carregar as vozes.",
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleGenerateImage = async () => {
     if (!prompt.trim() || busy) return;
     setBusy(true);
     setError(null);
+    setFormNotice(null);
     try {
       if (files.length === 0) {
         await byomApi.generateImage({
@@ -86,6 +114,7 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
           guidance: Number(guidance) || undefined,
           output_dir: outputDir.trim() || undefined,
         });
+        setFormNotice("Imagem gerada e adicionada à galeria.");
       } else {
         const form = new FormData();
         form.append("prompt", prompt.trim());
@@ -97,6 +126,7 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
           form.append("files", file);
         }
         await byomApi.editImage(form);
+        setFormNotice("Imagem editada e adicionada à galeria.");
       }
       await loadArtifacts();
     } catch (err) {
@@ -110,6 +140,7 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
     if (!ttsText.trim() || busy) return;
     setBusy(true);
     setError(null);
+    setFormNotice(null);
     try {
       await byomApi.generateAudio({
         text: ttsText.trim(),
@@ -117,6 +148,7 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
         language,
         output_dir: outputDir.trim() || undefined,
       });
+      setFormNotice("Áudio sintetizado e adicionado à galeria.");
       await loadArtifacts();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao sintetizar áudio.");
@@ -438,8 +470,19 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
             </div>
           )}
 
+          {formNotice && (
+            <div
+              role="status"
+              className="mt-3 rounded-md border border-ok-border bg-ok-bg px-3 py-2 text-xs font-medium text-ok"
+            >
+              {formNotice}
+            </div>
+          )}
           {error && (
-            <div className="mt-3 rounded-md border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger">
+            <div
+              role="alert"
+              className="mt-3 rounded-md border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger"
+            >
               {error}
             </div>
           )}
@@ -488,19 +531,48 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
         </div>
 
         {galleryNotice && (
-          <div className="rounded-md border border-ok-border bg-ok-bg px-3 py-1.5 font-mono text-[11px] text-ok">
+          <div
+            role="status"
+            className="rounded-md border border-ok-border bg-ok-bg px-3 py-1.5 font-mono text-[11px] text-ok"
+          >
             {galleryNotice}
           </div>
         )}
         {galleryError && (
-          <div className="rounded-md border border-danger-border bg-danger-bg px-3 py-1.5 text-xs text-danger">
-            {galleryError}
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-danger-border bg-danger-bg px-3 py-1.5 text-xs text-danger"
+          >
+            <span>{galleryError}</span>
+            <button
+              type="button"
+              onClick={() => void loadArtifacts()}
+              className="shrink-0 rounded border border-danger-border bg-raised px-2 py-0.5 text-[11px] font-semibold text-danger hover:bg-danger-bg"
+            >
+              Tentar novamente
+            </button>
           </div>
         )}
 
-        {artifacts.length === 0 ? (
+        {artifactsLoading && artifacts.length === 0 ? (
+          <div role="status" aria-label="Carregando artefatos" className="space-y-2">
+            <span className="sr-only">Carregando artefatos...</span>
+            <div aria-hidden="true" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {[0, 1, 2].map((idx) => (
+                <div
+                  key={idx}
+                  className="h-56 animate-pulse rounded-lg border border-line bg-panel"
+                />
+              ))}
+            </div>
+          </div>
+        ) : artifacts.length === 0 ? (
           <div className="rounded-lg border border-dashed border-line bg-panel px-4 py-10 text-center text-xs text-ink-muted">
-            Nenhum artefato gerado ainda. Gere uma imagem ou sintetize um áudio acima.
+            {filterKind === "all"
+              ? "Nenhum artefato gerado ainda. Gere uma imagem ou sintetize um áudio acima."
+              : filterKind === "image"
+                ? "Nenhuma imagem gerada ainda."
+                : "Nenhum áudio sintetizado ainda."}
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
