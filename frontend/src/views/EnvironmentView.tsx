@@ -497,28 +497,28 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
           <div className="rounded-lg border border-line bg-raised p-4">
             <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-3 lg:grid-cols-6">
               <NumField
-                label="Proxy port"
+                label="Porta do proxy"
                 value={draftCfg.proxy_port ?? 4000}
                 min={1}
                 max={65535}
                 onChange={(v) => setDraftCfg((p) => ({ ...p, proxy_port: v }))}
               />
               <NumField
-                label="Tunnel port"
+                label="Porta do túnel"
                 value={draftCfg.tunnel_port ?? 4001}
                 min={1}
                 max={65535}
                 onChange={(v) => setDraftCfg((p) => ({ ...p, tunnel_port: v }))}
               />
               <NumField
-                label="Idle timeout (min)"
+                label="Ociosidade (min)"
                 value={draftCfg.idle_timeout_min ?? 20}
                 min={1}
                 max={1440}
                 onChange={(v) => setDraftCfg((p) => ({ ...p, idle_timeout_min: v }))}
               />
               <NumField
-                label="Max job (min)"
+                label="Duração máx. do job (min)"
                 value={draftCfg.max_job_min ?? 40}
                 min={1}
                 max={1440}

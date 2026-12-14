@@ -18,6 +18,19 @@ interface MediaStudioViewProps {
   session: SessionSnapshot | null;
 }
 
+const LANGUAGE_LABELS: Record<string, string> = {
+  Portuguese: "Português",
+  English: "Inglês",
+  Chinese: "Chinês",
+  Japanese: "Japonês",
+  Korean: "Coreano",
+  German: "Alemão",
+  French: "Francês",
+  Russian: "Russo",
+  Spanish: "Espanhol",
+  Italian: "Italiano",
+};
+
 export function MediaStudioView({ session }: MediaStudioViewProps) {
   const [tab, setTab] = useState<"image" | "audio">("image");
   const [prompt, setPrompt] = useState("");
@@ -450,7 +463,7 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
                   >
                     {(voicesPayload?.languages ?? ["Portuguese", "English"]).map((lang) => (
                       <option key={lang} value={lang}>
-                        {lang}
+                        {LANGUAGE_LABELS[lang] ?? lang}
                       </option>
                     ))}
                   </select>
@@ -498,6 +511,7 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              title="Abrir pasta de artefatos no gerenciador de arquivos"
               onClick={() => void handleOpenFolder()}
               className="inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-raised px-2.5 py-1 text-xs font-medium text-ink transition-colors hover:bg-sunken"
             >
@@ -589,7 +603,7 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
                         aria-label="Abrir no navegador de arquivos"
                         title="Abrir no navegador de arquivos"
                         onClick={() => void handleRevealArtifact(art.id)}
-                        className="rounded p-1 text-ink-secondary transition-colors hover:bg-sunken hover:text-ink"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded text-ink-secondary transition-colors hover:bg-sunken hover:text-ink"
                       >
                         <FolderOpen className="h-3.5 w-3.5" />
                       </button>
@@ -599,13 +613,13 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
                         title="Remover arquivo e registro do artefato"
                         disabled={deletingId !== null}
                         onClick={() => setPendingDelete(art)}
-                        className="rounded p-1 text-ink-secondary transition-colors hover:bg-danger-bg hover:text-danger disabled:opacity-50"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded text-ink-secondary transition-colors hover:bg-danger-bg hover:text-danger disabled:opacity-50"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   </div>
-                  <audio controls src={art.url} className="w-full" />
+                  <audio controls preload="metadata" src={art.url} className="w-full" />
                   <div className="mt-2 truncate font-mono text-[10px] text-ink-muted">
                     {art.path}
                   </div>
@@ -623,6 +637,8 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
                     <img
                       src={art.url}
                       alt={art.prompt ?? "Imagem"}
+                      loading="lazy"
+                      decoding="async"
                       className="h-44 w-full object-cover"
                     />
                   </button>
@@ -641,7 +657,7 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
                         aria-label="Abrir no navegador de arquivos"
                         title="Abrir no navegador de arquivos"
                         onClick={() => void handleRevealArtifact(art.id)}
-                        className="rounded-md border border-line bg-panel p-1.5 text-ink-secondary transition-colors hover:bg-sunken hover:text-ink"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-line bg-panel text-ink-secondary transition-colors hover:bg-sunken hover:text-ink"
                       >
                         <FolderOpen className="h-3.5 w-3.5" />
                       </button>
@@ -651,7 +667,7 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
                         title="Remover arquivo e registro do artefato"
                         disabled={deletingId !== null}
                         onClick={() => setPendingDelete(art)}
-                        className="rounded-md border border-line bg-panel p-1.5 text-ink-secondary transition-colors hover:bg-danger-bg hover:text-danger disabled:opacity-50"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-line bg-panel text-ink-secondary transition-colors hover:bg-danger-bg hover:text-danger disabled:opacity-50"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -708,7 +724,7 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
                 data-autofocus
                 disabled={deletingId !== null}
                 onClick={() => setPendingDelete(null)}
-                className="rounded-md border border-line-strong bg-raised px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:text-ink disabled:opacity-50"
+                className="rounded-md border border-line-strong bg-raised px-3 py-2 text-xs font-medium text-ink-secondary transition-colors hover:text-ink disabled:opacity-50"
               >
                 Cancelar
               </button>
@@ -716,7 +732,7 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
                 type="button"
                 disabled={deletingId !== null}
                 onClick={() => void handleDeleteArtifact(pendingDelete)}
-                className="inline-flex items-center gap-1.5 rounded-md bg-danger px-3 py-1.5 text-xs font-semibold text-on-color transition-opacity hover:opacity-90 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-md bg-danger px-3 py-2 text-xs font-semibold text-on-color transition-opacity hover:opacity-90 disabled:opacity-50"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 {deletingId ? "Removendo..." : "Remover"}

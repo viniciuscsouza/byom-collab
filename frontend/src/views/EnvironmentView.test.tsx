@@ -98,7 +98,7 @@ describe("EnvironmentView — validação de configuração", () => {
       <EnvironmentView session={null} onRefreshSession={async () => undefined} />,
     );
 
-    const proxyInput = await screen.findByLabelText("Proxy port");
+    const proxyInput = await screen.findByLabelText("Porta do proxy");
     fireEvent.change(proxyInput, { target: { value: "70000" } });
     fireEvent.click(screen.getByRole("button", { name: "Salvar ajustes" }));
     expect(
@@ -107,7 +107,7 @@ describe("EnvironmentView — validação de configuração", () => {
     expect(patchSpy).not.toHaveBeenCalled();
 
     fireEvent.change(proxyInput, { target: { value: "5000" } });
-    const idleInput = screen.getByLabelText("Idle timeout (min)");
+    const idleInput = screen.getByLabelText("Ociosidade (min)");
     fireEvent.change(idleInput, { target: { value: "0" } });
     fireEvent.click(screen.getByRole("button", { name: "Salvar ajustes" }));
     expect(

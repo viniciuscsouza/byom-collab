@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useRef, useState } from "react";
 import {
   Bot,
   Brain,
@@ -35,6 +35,7 @@ import type {
 import { ApprovalCard } from "../components/ApprovalCard";
 import { MarkdownView } from "../components/MarkdownView";
 import { MediaLightbox } from "../components/MediaLightbox";
+import { useDialogFocus } from "../hooks/useDialogFocus";
 
 interface AgentViewProps {
   session: SessionSnapshot | null;
@@ -76,6 +77,7 @@ export function AgentView({
   const [liveBrain, setLiveBrain] = useState<BrainSelectedEvent | null>(null);
 
   const [railOpen, setRailOpen] = useState(false);
+  const railRef = useDialogFocus<HTMLElement>(railOpen, () => setRailOpen(false));
   const [wsInput, setWsInput] = useState(workspace ?? "");
   const [wsError, setWsError] = useState<string | null>(null);
   const [treeOpen, setTreeOpen] = useState(false);
@@ -100,6 +102,7 @@ export function AgentView({
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const skipLoadForIdRef = useRef<string | null>(null);
   const conversationsRequestRef = useRef(0);
+  const deferredLiveText = useDeferredValue(liveText);
 
   const [pickingWs, setPickingWs] = useState(false);
 
@@ -113,38 +116,26 @@ export function AgentView({
     }
   }, [initialMode]);
 
-  useEffect(() => {
-    if (!railOpen) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setRailOpen(false);
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [railOpen]);
-
-  const loadConversations = useCallback(
-    async (query = search) => {
-      const requestId = ++conversationsRequestRef.current;
-      setConversationsLoading(true);
-      try {
-        const data = await byomApi.listConversations(query);
-        if (requestId !== conversationsRequestRef.current) return;
-        setConversations(data.conversations);
-        setRailError(null);
-        if (data.conversations.length > 0 && !activeId) {
-          setActiveId(data.conversations[0].id);
-        }
-      } catch (err) {
-        if (requestId !== conversationsRequestRef.current) return;
-        setRailError(
-          err instanceof Error ? err.message : "Não foi possível carregar as conversas.",
-        );
-      } finally {
-        if (requestId === conversationsRequestRef.current) setConversationsLoading(false);
+  const loadConversations = useCallback(async (query: string) => {
+    const requestId = ++conversationsRequestRef.current;
+    setConversationsLoading(true);
+    try {
+      const data = await byomApi.listConversations(query);
+      if (requestId !== conversationsRequestRef.current) return;
+      setConversations(data.conversations);
+      setRailError(null);
+      if (data.conversations.length > 0) {
+        setActiveId((current) => current ?? data.conversations[0].id);
       }
-    },
-    [activeId, search],
-  );
+    } catch (err) {
+      if (requestId !== conversationsRequestRef.current) return;
+      setRailError(
+        err instanceof Error ? err.message : "Não foi possível carregar as conversas.",
+      );
+    } finally {
+      if (requestId === conversationsRequestRef.current) setConversationsLoading(false);
+    }
+  }, []);
 
   const loadDetail = useCallback(
     async (cid: string) => {
@@ -170,8 +161,8 @@ export function AgentView({
   );
 
   useEffect(() => {
-    void loadConversations("");
-  }, [loadConversations]);
+    void loadConversations(search);
+  }, [loadConversations, search]);
 
   useEffect(() => {
     if (activeId) {
@@ -454,7 +445,7 @@ export function AgentView({
         onEvent: handleSseEvent,
       });
       await loadDetail(cid);
-      await loadConversations();
+      await loadConversations(search);
       onRefreshGlobal();
     } catch (err) {
       setTurnError(err instanceof Error ? err.message : "Falha na comunicação com o agente.");
@@ -491,7 +482,7 @@ export function AgentView({
         onEvent: handleSseEvent,
       });
       await loadDetail(activeId);
-      await loadConversations();
+      await loadConversations(search);
       onRefreshGlobal();
     } catch (err) {
       setTurnError(err instanceof Error ? err.message : "Falha ao processar aprovação.");
@@ -515,19 +506,23 @@ export function AgentView({
 
       {/* Trilho esquerdo: conversas e workspace */}
       <aside
+        ref={railRef}
         id="agent-rail"
         aria-label="Conversas e workspace"
+        tabIndex={-1}
         role={railOpen ? "dialog" : undefined}
         aria-modal={railOpen ? true : undefined}
         className={`${
           railOpen ? "fixed inset-y-0 left-0 z-40 flex" : "hidden"
-        } w-72 max-w-[85vw] shrink-0 flex-col border-r border-line bg-panel md:static md:flex`}
+        } w-72 max-w-[85vw] shrink-0 flex-col border-r border-line bg-panel focus:outline-none md:static md:flex`}
       >
         <div className="flex items-center justify-between gap-2 border-b border-line px-3.5 py-3">
           <h2 className="text-[13px] font-semibold text-ink">Conversas</h2>
           <div className="flex items-center gap-1.5">
             <button
               type="button"
+              aria-label="Nova conversa"
+              title="Nova conversa"
               onClick={handleCreateConversation}
               className="inline-flex items-center gap-1.5 rounded-md bg-accent px-2.5 py-1 text-xs font-medium text-on-color transition-colors hover:bg-accent-hover"
             >
@@ -536,9 +531,10 @@ export function AgentView({
             </button>
             <button
               type="button"
+              data-autofocus
               onClick={() => setRailOpen(false)}
               aria-label="Fechar lista de conversas"
-              className="rounded-md p-1 text-ink-secondary hover:bg-sunken hover:text-ink md:hidden"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-secondary hover:bg-sunken hover:text-ink md:hidden"
             >
               <X className="h-4 w-4" />
             </button>
@@ -552,14 +548,20 @@ export function AgentView({
               type="search"
               aria-label="Buscar conversas"
               value={search}
-              onChange={(e) => {
-                const q = e.target.value;
-                setSearch(q);
-                void loadConversations(q);
-              }}
+              onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar conversas..."
-              className="w-full rounded-md border border-line bg-raised py-1.5 pr-2.5 pl-8 text-xs text-ink placeholder-ink-muted focus:border-accent focus:outline-none"
+              className="w-full rounded-md border border-line bg-raised py-1.5 pr-8 pl-8 text-xs text-ink placeholder-ink-muted focus:border-accent focus:outline-none"
             />
+            {search && (
+              <button
+                type="button"
+                aria-label="Limpar busca"
+                onClick={() => setSearch("")}
+                className="absolute top-1/2 right-1.5 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-ink-muted hover:bg-sunken hover:text-ink"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -905,7 +907,7 @@ export function AgentView({
             {messages.map((msg) =>
               msg.role === "user" ? (
                 <div key={msg.id} className="flex justify-end">
-                  <div className="max-w-[82%] rounded-lg border border-accent/25 bg-accent-soft px-4 py-3 text-ink">
+                  <div className="min-w-0 max-w-[90%] rounded-lg border border-accent/25 bg-accent-soft px-4 py-3 break-words text-ink sm:max-w-[82%]">
                     <MarkdownView content={msg.content} />
                   </div>
                 </div>
@@ -971,12 +973,12 @@ export function AgentView({
                             aria-label="Abrir no navegador de arquivos"
                             title="Abrir no navegador de arquivos"
                             onClick={() => void byomApi.revealArtifact(art.id)}
-                            className="shrink-0 rounded p-1 text-ink-secondary hover:bg-sunken hover:text-ink"
+                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded text-ink-secondary hover:bg-sunken hover:text-ink"
                           >
                             <FolderOpen className="h-3.5 w-3.5" />
                           </button>
                         </div>
-                        <audio controls src={art.url} className="w-full" />
+                        <audio controls preload="metadata" src={art.url} className="w-full" />
                       </div>
                     ) : (
                       <div
@@ -993,6 +995,8 @@ export function AgentView({
                           <img
                             src={art.url}
                             alt={art.prompt ?? "Imagem gerada"}
+                            loading="lazy"
+                            decoding="async"
                             className="h-40 w-full object-cover"
                           />
                         </button>
@@ -1005,7 +1009,7 @@ export function AgentView({
                             aria-label="Abrir no navegador de arquivos"
                             title="Abrir no navegador de arquivos"
                             onClick={() => void byomApi.revealArtifact(art.id)}
-                            className="shrink-0 rounded p-1 text-ink-secondary hover:bg-sunken hover:text-ink"
+                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded text-ink-secondary hover:bg-sunken hover:text-ink"
                           >
                             <FolderOpen className="h-3.5 w-3.5" />
                           </button>
@@ -1039,8 +1043,8 @@ export function AgentView({
                     [{res.tool}] {res.content}
                   </div>
                 ))}
-                {liveText ? (
-                  <MarkdownView content={liveText} />
+                {deferredLiveText ? (
+                  <MarkdownView content={deferredLiveText} />
                 ) : (
                   <p className="text-xs text-ink-muted">Processando turno do agente...</p>
                 )}

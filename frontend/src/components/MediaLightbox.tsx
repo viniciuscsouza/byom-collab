@@ -43,7 +43,7 @@ export function MediaLightbox({ url, caption, onClose }: MediaLightboxProps) {
               type="button"
               data-autofocus
               onClick={onClose}
-              className="rounded-md p-1 text-ink-secondary hover:bg-sunken hover:text-ink"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-secondary hover:bg-sunken hover:text-ink"
               aria-label="Fechar prévia"
             >
               <X className="h-4 w-4" />

@@ -181,6 +181,8 @@
   font-size: 0.90625rem;
   line-height: 1.64;
   max-width: 740px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .byom-markdown h1,
@@ -239,7 +241,9 @@
 }
 
 .byom-markdown table {
-  width: 100%;
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
   border-collapse: collapse;
   margin: 0.75rem 0;
   font-size: 0.85rem;
@@ -255,6 +259,10 @@
 .byom-markdown th {
   background-color: var(--surface-panel);
   font-weight: 600;
+}
+
+.byom-markdown pre {
+  max-width: 100%;
 }
 
 .byom-markdown code {
