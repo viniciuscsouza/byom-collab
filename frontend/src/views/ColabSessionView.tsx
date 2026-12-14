@@ -201,7 +201,7 @@ export function ColabSessionView({
               type="button"
               disabled={up.running}
               onClick={() => void handleStartUp(false)}
-              className="inline-flex items-center gap-1.5 rounded-md bg-ok px-3.5 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-md bg-ok px-3.5 py-1.5 text-xs font-semibold text-on-color transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               <Play className="h-3.5 w-3.5" />
               Iniciar sessão
@@ -218,7 +218,7 @@ export function ColabSessionView({
             <button
               type="button"
               onClick={() => void handleStopDown()}
-              className="inline-flex items-center gap-1.5 rounded-md bg-danger px-3.5 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90"
+              className="inline-flex items-center gap-1.5 rounded-md bg-danger px-3.5 py-1.5 text-xs font-semibold text-on-color transition-opacity hover:opacity-90"
             >
               <PowerOff className="h-3.5 w-3.5" />
               Encerrar sessão
@@ -293,6 +293,8 @@ export function ColabSessionView({
             </div>
             <pre
               ref={logPreRef}
+              tabIndex={0}
+              aria-label="Log de inicialização da sessão"
               className="max-h-44 overflow-auto p-3.5 font-mono text-[11px] leading-relaxed text-code-ink"
             >
               {up.logs.join("\n") || "Aguardando eventos..."}
@@ -340,6 +342,7 @@ export function ColabSessionView({
                 <button
                   key={task.id}
                   type="button"
+                  aria-pressed={selected}
                   disabled={!task.disponivel}
                   onClick={() => setSelectedTask(task.id)}
                   title={!task.disponivel ? task.motivo : task.descricao}
@@ -371,6 +374,7 @@ export function ColabSessionView({
                 <button
                   key={gpu.id}
                   type="button"
+                  aria-pressed={selected}
                   onClick={() => setSelectedGpu(gpu.id)}
                   className={`rounded-lg border p-3 text-left transition-colors ${
                     selected
@@ -405,10 +409,11 @@ export function ColabSessionView({
                   <button
                     key={fam}
                     type="button"
+                    aria-pressed={selectedFamily === fam}
                     onClick={() => setSelectedFamily(fam)}
                     className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
                       selectedFamily === fam
-                        ? "bg-accent text-white"
+                        ? "bg-accent text-on-color"
                         : "border border-line bg-raised text-ink-secondary hover:border-line-strong hover:text-ink"
                     }`}
                   >
@@ -477,7 +482,7 @@ export function ColabSessionView({
                           type="button"
                           disabled={!m.profile_id}
                           onClick={() => void handleApplyProfile(m.profile_id)}
-                          className="inline-flex w-full items-center justify-center rounded-md bg-accent px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+                          className="inline-flex w-full items-center justify-center rounded-md bg-accent px-3 py-1.5 text-xs font-semibold text-on-color transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
                         >
                           {m.profile_id
                             ? `Aplicar perfil (${m.profile_id})`

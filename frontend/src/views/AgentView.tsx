@@ -109,6 +109,15 @@ export function AgentView({
     }
   }, [initialMode]);
 
+  useEffect(() => {
+    if (!railOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setRailOpen(false);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [railOpen]);
+
   const loadConversations = useCallback(
     async (query = search) => {
       const data = await byomApi.listConversations(query);
@@ -438,6 +447,7 @@ export function AgentView({
 
   return (
     <div className="relative flex h-full min-h-0 bg-canvas">
+      <h1 className="sr-only">Agente</h1>
       {/* Backdrop mobile para trilho de conversas */}
       {railOpen && (
         <div
@@ -449,9 +459,13 @@ export function AgentView({
 
       {/* Trilho esquerdo: conversas e workspace */}
       <aside
+        id="agent-rail"
+        aria-label="Conversas e workspace"
+        role={railOpen ? "dialog" : undefined}
+        aria-modal={railOpen ? true : undefined}
         className={`${
           railOpen ? "fixed inset-y-0 left-0 z-40 flex" : "hidden"
-        } w-72 shrink-0 flex-col border-r border-line bg-panel md:static md:flex`}
+        } w-72 max-w-[85vw] shrink-0 flex-col border-r border-line bg-panel md:static md:flex`}
       >
         <div className="flex items-center justify-between gap-2 border-b border-line px-3.5 py-3">
           <h2 className="text-[13px] font-semibold text-ink">Conversas</h2>
@@ -459,7 +473,7 @@ export function AgentView({
             <button
               type="button"
               onClick={handleCreateConversation}
-              className="inline-flex items-center gap-1.5 rounded-md bg-accent px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-accent-hover"
+              className="inline-flex items-center gap-1.5 rounded-md bg-accent px-2.5 py-1 text-xs font-medium text-on-color transition-colors hover:bg-accent-hover"
             >
               <MessageSquarePlus className="h-3.5 w-3.5" />
               Nova
@@ -479,7 +493,8 @@ export function AgentView({
           <div className="relative">
             <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-ink-muted" />
             <input
-              type="text"
+              type="search"
+              aria-label="Buscar conversas"
               value={search}
               onChange={(e) => {
                 const q = e.target.value;
@@ -512,6 +527,7 @@ export function AgentView({
                 {renamingId === conv.id ? (
                   <input
                     autoFocus
+                    aria-label={`Renomear conversa ${conv.title}`}
                     value={renameText}
                     onChange={(e) => setRenameText(e.target.value)}
                     onBlur={() => void handleRenameSubmit(conv.id)}
@@ -596,9 +612,12 @@ export function AgentView({
           <div className="flex gap-1.5">
             <input
               type="text"
+              aria-label="Caminho do workspace"
               value={wsInput}
               onChange={(e) => setWsInput(e.target.value)}
               placeholder="/caminho/do/projeto"
+              spellCheck={false}
+              autoCapitalize="none"
               className="min-w-0 flex-1 rounded-md border border-line bg-raised px-2 py-1.5 font-mono text-[11px] text-ink placeholder-ink-muted focus:border-accent focus:outline-none"
             />
             <button
@@ -656,6 +675,8 @@ export function AgentView({
               type="button"
               onClick={() => setRailOpen(true)}
               aria-label="Abrir lista de conversas"
+              aria-expanded={railOpen}
+              aria-controls="agent-rail"
               className="inline-flex items-center gap-1.5 rounded-md border border-line bg-raised px-2 py-1 text-xs font-medium text-ink-secondary hover:text-ink md:hidden"
             >
               <PanelLeft className="h-3.5 w-3.5" />
@@ -678,6 +699,7 @@ export function AgentView({
                 <button
                   key={opt.id}
                   type="button"
+                  aria-pressed={brainMode === opt.id}
                   onClick={() => void handleModeChange(opt.id)}
                   className={`rounded px-2.5 py-1 transition-colors ${
                     brainMode === opt.id
@@ -743,7 +765,12 @@ export function AgentView({
         </header>
 
         {/* Timeline de mensagens */}
-        <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-6">
+        <div
+          role="region"
+          aria-label="Mensagens da conversa"
+          tabIndex={0}
+          className="flex-1 overflow-y-auto px-4 py-6 sm:px-6"
+        >
           <div className="mx-auto max-w-[760px] space-y-6">
             {messages.length === 0 && !streaming && (
               <div className="pt-8 pb-4">
@@ -766,7 +793,7 @@ export function AgentView({
                       type="button"
                       disabled={pickingWs}
                       onClick={() => void handlePickWorkspace()}
-                      className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-accent-hover disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3.5 py-2 text-xs font-semibold text-on-color transition-colors hover:bg-accent-hover disabled:opacity-50"
                     >
                       <FolderOpen className="h-3.5 w-3.5" />
                       Abrir pasta do projeto
@@ -987,6 +1014,7 @@ export function AgentView({
                   <ImagePlus className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
                   <input
                     type="text"
+                    aria-label="Caminho da imagem de referência"
                     value={attachmentInput}
                     onChange={(e) => setAttachmentInput(e.target.value)}
                     onKeyDown={(e) => {
@@ -1003,6 +1031,7 @@ export function AgentView({
               )}
 
               <textarea
+                aria-label="Mensagem para o agente"
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
                 onKeyDown={(e) => {
@@ -1039,7 +1068,7 @@ export function AgentView({
                   <button
                     type="button"
                     onClick={() => void handleCancel()}
-                    className="inline-flex items-center gap-1.5 rounded-md bg-danger px-3.5 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90"
+                    className="inline-flex items-center gap-1.5 rounded-md bg-danger px-3.5 py-1.5 text-xs font-semibold text-on-color transition-opacity hover:opacity-90"
                   >
                     <Square className="h-3 w-3 fill-current" />
                     Cancelar
@@ -1049,7 +1078,7 @@ export function AgentView({
                     type="button"
                     disabled={!prompt.trim()}
                     onClick={() => void handleSend()}
-                    className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-hover disabled:opacity-40"
+                    className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3.5 py-1.5 text-xs font-semibold text-on-color transition-colors hover:bg-accent-hover disabled:opacity-40"
                   >
                     <Send className="h-3.5 w-3.5" />
                     Enviar

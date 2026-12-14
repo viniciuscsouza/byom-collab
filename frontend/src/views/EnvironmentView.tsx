@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import {
   AlertTriangle,
   Check,
@@ -37,6 +37,7 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
   const [error, setError] = useState<string | null>(null);
   const [errorAction, setErrorAction] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const sshKeyId = useId();
 
   const loadAll = useCallback(async (probeColab = false) => {
     const [env, harn, cfg] = await Promise.all([
@@ -181,7 +182,7 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
             <button
               type="button"
               onClick={() => void handleInit(false)}
-              className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-hover"
+              className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3.5 py-1.5 text-xs font-semibold text-on-color transition-colors hover:bg-accent-hover"
             >
               <Wrench className="h-3.5 w-3.5" />
               Preparar ambiente
@@ -237,7 +238,7 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
                 <button
                   type="button"
                   onClick={() => void handleInit(true)}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-warn px-3.5 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-warn px-3.5 py-2 text-xs font-semibold text-on-color transition-opacity hover:opacity-90"
                 >
                   <KeyRound className="h-3.5 w-3.5" />
                   Fazer backup e regenerar chave SSH
@@ -274,7 +275,7 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
               <button
                 type="button"
                 onClick={() => void handleSyncHarness("opencode")}
-                className="rounded-md bg-accent px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-hover"
+                className="rounded-md bg-accent px-3 py-1.5 text-xs font-semibold text-on-color transition-colors hover:bg-accent-hover"
               >
                 Configurar OpenCode
               </button>
@@ -295,7 +296,7 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
               <button
                 type="button"
                 onClick={() => void handleSyncHarness("dsh")}
-                className="rounded-md bg-accent px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-hover"
+                className="rounded-md bg-accent px-3 py-1.5 text-xs font-semibold text-on-color transition-colors hover:bg-accent-hover"
               >
                 Configurar dsh
               </button>
@@ -328,7 +329,11 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
                 Copiar JSON
               </button>
             </div>
-            <pre className="max-h-48 overflow-auto p-3 font-mono text-[11px] text-code-ink">
+            <pre
+              tabIndex={0}
+              aria-label="Bloco JSON manual para OpenCode"
+              className="max-h-48 overflow-auto p-3 font-mono text-[11px] text-code-ink"
+            >
               {manualSnippet || harness?.opencode.manual_snippet}
             </pre>
           </div>
@@ -368,7 +373,11 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
                     Copiar
                   </button>
                 </div>
-                <pre className="overflow-x-auto p-3 font-mono text-[11px] text-code-ink">
+                <pre
+                  tabIndex={0}
+                  aria-label={`Exemplo curl de ${item.title}`}
+                  className="overflow-x-auto p-3 font-mono text-[11px] text-code-ink"
+                >
                   {item.cmd}
                 </pre>
               </div>
@@ -390,7 +399,7 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
             <button
               type="button"
               onClick={() => void handleSaveConfig()}
-              className="rounded-md bg-accent px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-hover"
+              className="rounded-md bg-accent px-3.5 py-1.5 text-xs font-semibold text-on-color transition-colors hover:bg-accent-hover"
             >
               Salvar ajustes
             </button>
@@ -400,26 +409,36 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
               <NumField
                 label="Proxy port"
                 value={draftCfg.proxy_port ?? 4000}
+                min={1}
+                max={65535}
                 onChange={(v) => setDraftCfg((p) => ({ ...p, proxy_port: v }))}
               />
               <NumField
                 label="Tunnel port"
                 value={draftCfg.tunnel_port ?? 4001}
+                min={1}
+                max={65535}
                 onChange={(v) => setDraftCfg((p) => ({ ...p, tunnel_port: v }))}
               />
               <NumField
                 label="Idle timeout (min)"
                 value={draftCfg.idle_timeout_min ?? 20}
+                min={1}
+                max={1440}
                 onChange={(v) => setDraftCfg((p) => ({ ...p, idle_timeout_min: v }))}
               />
               <NumField
                 label="Max job (min)"
                 value={draftCfg.max_job_min ?? 40}
+                min={1}
+                max={1440}
                 onChange={(v) => setDraftCfg((p) => ({ ...p, max_job_min: v }))}
               />
               <NumField
                 label="Watchdog (s)"
                 value={draftCfg.watchdog_timeout_s ?? 60}
+                min={1}
+                max={3600}
                 onChange={(v) => setDraftCfg((p) => ({ ...p, watchdog_timeout_s: v }))}
               />
               <div className="flex items-end pb-1.5">
@@ -434,13 +453,19 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
                 </label>
               </div>
               <div className="sm:col-span-3 lg:col-span-6">
-                <label className="mb-1 block font-medium text-ink-secondary">
+                <label
+                  htmlFor={sshKeyId}
+                  className="mb-1 block font-medium text-ink-secondary"
+                >
                   Chave SSH (<code className="font-mono">ssh_key</code>)
                 </label>
                 <input
+                  id={sshKeyId}
                   type="text"
                   value={draftCfg.ssh_key ?? "~/.ssh/byom_ed25519"}
                   onChange={(e) => setDraftCfg((p) => ({ ...p, ssh_key: e.target.value }))}
+                  spellCheck={false}
+                  autoCapitalize="none"
                   className="w-full rounded-md border border-line-strong bg-panel px-2.5 py-1.5 font-mono text-ink focus:border-accent focus:bg-raised focus:outline-none"
                 />
               </div>
@@ -485,7 +510,7 @@ export function EnvironmentView({ session, onRefreshSession }: EnvironmentViewPr
               <button
                 type="button"
                 onClick={() => void handleUninstallExecute()}
-                className="rounded-md bg-danger px-3 py-1.5 font-semibold text-white transition-opacity hover:opacity-90"
+                className="rounded-md bg-danger px-3 py-1.5 font-semibold text-on-color transition-opacity hover:opacity-90"
               >
                 Confirmar remoção permanente
               </button>
@@ -536,16 +561,30 @@ function NumField({
   label,
   value,
   onChange,
+  min,
+  max,
+  step = 1,
 }: {
   label: string;
   value: number;
   onChange: (v: number) => void;
+  min?: number;
+  max?: number;
+  step?: number;
 }) {
+  const inputId = useId();
   return (
     <div>
-      <label className="mb-1 block font-medium text-ink-secondary">{label}</label>
+      <label htmlFor={inputId} className="mb-1 block font-medium text-ink-secondary">
+        {label}
+      </label>
       <input
+        id={inputId}
         type="number"
+        min={min}
+        max={max}
+        step={step}
+        inputMode="numeric"
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
         className="w-full rounded-md border border-line-strong bg-panel px-2.5 py-1.5 font-mono text-ink focus:border-accent focus:bg-raised focus:outline-none"

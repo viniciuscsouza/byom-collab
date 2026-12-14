@@ -80,7 +80,7 @@ export function App() {
           <div className="flex h-[52px] shrink-0 items-center gap-2.5">
             <div
               aria-hidden="true"
-              className="flex h-7 w-7 items-center justify-center rounded-md bg-accent font-mono text-xs font-semibold text-white"
+              className="flex h-7 w-7 items-center justify-center rounded-md bg-accent font-mono text-xs font-semibold text-on-color"
             >
               B
             </div>

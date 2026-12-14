@@ -121,6 +121,7 @@ describe("MediaStudioView — Galeria de artefatos no navegador de arquivos", ()
 
     fireEvent.click(screen.getByRole("button", { name: "Remover artefato" }));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancelar" })).toHaveFocus();
     expect(deleteSpy).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));

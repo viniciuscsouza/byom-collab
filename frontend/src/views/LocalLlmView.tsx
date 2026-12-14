@@ -136,7 +136,7 @@ export function LocalLlmView({ data, onRefresh, onOpenLocalAgent }: LocalLlmView
               type="button"
               disabled={busy}
               onClick={() => void handleStart()}
-              className="inline-flex items-center gap-1.5 rounded-md bg-ok px-3.5 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-md bg-ok px-3.5 py-1.5 text-xs font-semibold text-on-color transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               <Play className="h-3.5 w-3.5" />
               {busy ? "Aguarde..." : "Iniciar servidor"}
@@ -145,7 +145,7 @@ export function LocalLlmView({ data, onRefresh, onOpenLocalAgent }: LocalLlmView
               type="button"
               disabled={busy}
               onClick={() => void handleStop()}
-              className="inline-flex items-center gap-1.5 rounded-md bg-danger px-3.5 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-md bg-danger px-3.5 py-1.5 text-xs font-semibold text-on-color transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               <Square className="h-3.5 w-3.5" />
               Parar
@@ -187,6 +187,7 @@ export function LocalLlmView({ data, onRefresh, onOpenLocalAgent }: LocalLlmView
               <button
                 key={bk}
                 type="button"
+                aria-pressed={data?.selected_backend === bk}
                 onClick={() => void handleSelect(undefined, bk)}
                 className={`rounded-md border px-2.5 py-1 font-mono transition-colors ${
                   data?.selected_backend === bk
@@ -318,7 +319,7 @@ export function LocalLlmView({ data, onRefresh, onOpenLocalAgent }: LocalLlmView
                   type="button"
                   disabled={downloading}
                   onClick={() => void handleDownload(m.id)}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-hover disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-semibold text-on-color transition-colors hover:bg-accent-hover disabled:opacity-50"
                 >
                   <Download className="h-3.5 w-3.5" />
                   {m.downloaded ? "Verificar" : "Baixar"}

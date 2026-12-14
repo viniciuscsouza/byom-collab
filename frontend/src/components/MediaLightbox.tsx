@@ -1,5 +1,5 @@
-import { useEffect } from "react";
 import { Download, X } from "lucide-react";
+import { useDialogFocus } from "../hooks/useDialogFocus";
 
 interface MediaLightboxProps {
   url: string | null;
@@ -8,16 +8,7 @@ interface MediaLightboxProps {
 }
 
 export function MediaLightbox({ url, caption, onClose }: MediaLightboxProps) {
-  useEffect(() => {
-    if (!url) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [url, onClose]);
+  const dialogRef = useDialogFocus<HTMLDivElement>(Boolean(url), onClose);
 
   if (!url) return null;
 
@@ -30,7 +21,9 @@ export function MediaLightbox({ url, caption, onClose }: MediaLightboxProps) {
       onClick={onClose}
     >
       <div
-        className="relative max-h-[90vh] max-w-4xl overflow-hidden rounded-lg border border-line bg-raised p-3 shadow-xl"
+        ref={dialogRef}
+        tabIndex={-1}
+        className="relative max-h-[90vh] max-w-4xl overflow-hidden rounded-lg border border-line bg-raised p-3 shadow-xl focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-2.5 flex items-center justify-between gap-4 border-b border-line pb-2">
@@ -48,6 +41,7 @@ export function MediaLightbox({ url, caption, onClose }: MediaLightboxProps) {
             </a>
             <button
               type="button"
+              data-autofocus
               onClick={onClose}
               className="rounded-md p-1 text-ink-secondary hover:bg-sunken hover:text-ink"
               aria-label="Fechar prévia"

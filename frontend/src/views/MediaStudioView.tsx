@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import {
   AlertTriangle,
   FolderOpen,
@@ -12,6 +12,7 @@ import {
 import { byomApi } from "../api/client";
 import type { Artifact, SessionSnapshot, VoicesPayload } from "../api/types";
 import { MediaLightbox } from "../components/MediaLightbox";
+import { useDialogFocus } from "../hooks/useDialogFocus";
 
 interface MediaStudioViewProps {
   session: SessionSnapshot | null;
@@ -40,6 +41,10 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
   const [galleryNotice, setGalleryNotice] = useState<string | null>(null);
   const [galleryError, setGalleryError] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<{ url: string; caption?: string } | null>(null);
+  const fieldId = useId();
+  const deleteDialogRef = useDialogFocus<HTMLDivElement>(Boolean(pendingDelete), () => {
+    if (!deletingId) setPendingDelete(null);
+  });
 
   useEffect(() => {
     const defs = session?.generation_defaults;
@@ -67,17 +72,6 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
       }
     });
   }, [voice]);
-
-  useEffect(() => {
-    if (!pendingDelete) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !deletingId) {
-        setPendingDelete(null);
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [pendingDelete, deletingId]);
 
   const handleGenerateImage = async () => {
     if (!prompt.trim() || busy) return;
@@ -194,6 +188,7 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
           <div className="inline-flex rounded-md border border-line bg-sunken p-0.5 text-xs">
             <button
               type="button"
+              aria-pressed={tab === "image"}
               onClick={() => setTab("image")}
               className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 transition-colors ${
                 tab === "image"
@@ -206,6 +201,7 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
             </button>
             <button
               type="button"
+              aria-pressed={tab === "audio"}
               onClick={() => setTab("audio")}
               className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 transition-colors ${
                 tab === "audio"
@@ -231,10 +227,14 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
               )}
 
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
+                <label
+                  htmlFor={`${fieldId}-prompt`}
+                  className="mb-1.5 block text-xs font-medium text-ink-secondary"
+                >
                   Descrição da imagem
                 </label>
                 <textarea
+                  id={`${fieldId}-prompt`}
                   value={prompt}
                   onChange={(e) => setPrompt(e.target.value)}
                   rows={3}
@@ -245,10 +245,14 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-ink-secondary">
+                  <label
+                    htmlFor={`${fieldId}-size`}
+                    className="mb-1 block text-xs font-medium text-ink-secondary"
+                  >
                     Tamanho
                   </label>
                   <select
+                    id={`${fieldId}-size`}
                     value={size}
                     onChange={(e) => setSize(e.target.value)}
                     className="w-full rounded-md border border-line-strong bg-panel px-2.5 py-1.5 text-xs text-ink focus:border-accent focus:outline-none"
@@ -259,45 +263,63 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-ink-secondary">
+                  <label
+                    htmlFor={`${fieldId}-steps`}
+                    className="mb-1 block text-xs font-medium text-ink-secondary"
+                  >
                     Passos
                   </label>
                   <input
+                    id={`${fieldId}-steps`}
                     type="number"
                     min={1}
+                    step={1}
+                    inputMode="numeric"
                     value={steps}
                     onChange={(e) => setSteps(e.target.value)}
                     className="w-full rounded-md border border-line-strong bg-panel px-2.5 py-1.5 font-mono text-xs text-ink focus:border-accent focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-ink-secondary">
+                  <label
+                    htmlFor={`${fieldId}-guidance`}
+                    className="mb-1 block text-xs font-medium text-ink-secondary"
+                  >
                     Guidance
                   </label>
                   <input
+                    id={`${fieldId}-guidance`}
                     type="number"
+                    min={0}
                     step="0.1"
+                    inputMode="decimal"
                     value={guidance}
                     onChange={(e) => setGuidance(e.target.value)}
                     className="w-full rounded-md border border-line-strong bg-panel px-2.5 py-1.5 font-mono text-xs text-ink focus:border-accent focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-ink-secondary">
+                  <label
+                    htmlFor={`${fieldId}-output`}
+                    className="mb-1 block text-xs font-medium text-ink-secondary"
+                  >
                     Pasta de saída (opcional)
                   </label>
                   <input
+                    id={`${fieldId}-output`}
                     type="text"
                     value={outputDir}
                     onChange={(e) => setOutputDir(e.target.value)}
                     placeholder="Padrão BYOM_HOME/images"
+                    spellCheck={false}
+                    autoCapitalize="none"
                     className="w-full rounded-md border border-line-strong bg-panel px-2.5 py-1.5 font-mono text-xs text-ink placeholder-ink-muted focus:border-accent focus:outline-none"
                   />
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-dashed border-line-strong bg-panel px-3.5 py-3">
-                <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-ink-secondary hover:text-ink">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-md text-xs text-ink-secondary hover:text-ink focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent">
                   <Upload className="h-4 w-4 text-accent" />
                   <span>
                     {files.length > 0
@@ -309,7 +331,7 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
                     multiple
                     accept=".png,.jpg,.jpeg,.webp,.bmp"
                     onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
-                    className="hidden"
+                    className="sr-only"
                   />
                 </label>
 
@@ -327,7 +349,7 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
                     type="button"
                     disabled={busy || !prompt.trim()}
                     onClick={() => void handleGenerateImage()}
-                    className="inline-flex items-center gap-1.5 rounded-md bg-accent px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-accent-hover disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-md bg-accent px-4 py-2 text-xs font-semibold text-on-color transition-colors hover:bg-accent-hover disabled:opacity-50"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
                     {busy ? "Processando..." : files.length > 0 ? "Editar imagem" : "Gerar imagem"}
@@ -344,10 +366,14 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
               )}
 
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
+                <label
+                  htmlFor={`${fieldId}-tts-text`}
+                  className="mb-1.5 block text-xs font-medium text-ink-secondary"
+                >
                   Texto para fala
                 </label>
                 <textarea
+                  id={`${fieldId}-tts-text`}
                   value={ttsText}
                   onChange={(e) => setTtsText(e.target.value)}
                   rows={3}
@@ -358,8 +384,14 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-ink-secondary">Voz</label>
+                  <label
+                    htmlFor={`${fieldId}-voice`}
+                    className="mb-1 block text-xs font-medium text-ink-secondary"
+                  >
+                    Voz
+                  </label>
                   <select
+                    id={`${fieldId}-voice`}
                     value={voice}
                     onChange={(e) => setVoice(e.target.value)}
                     className="w-full rounded-md border border-line-strong bg-panel px-2.5 py-1.5 text-xs text-ink focus:border-accent focus:outline-none"
@@ -372,10 +404,14 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-ink-secondary">
+                  <label
+                    htmlFor={`${fieldId}-language`}
+                    className="mb-1 block text-xs font-medium text-ink-secondary"
+                  >
                     Idioma
                   </label>
                   <select
+                    id={`${fieldId}-language`}
                     value={language}
                     onChange={(e) => setLanguage(e.target.value)}
                     className="w-full rounded-md border border-line-strong bg-panel px-2.5 py-1.5 text-xs text-ink focus:border-accent focus:outline-none"
@@ -392,7 +428,7 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
                     type="button"
                     disabled={busy || !ttsText.trim()}
                     onClick={() => void handleGenerateAudio()}
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-accent px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-accent-hover disabled:opacity-50"
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-accent px-4 py-2 text-xs font-semibold text-on-color transition-colors hover:bg-accent-hover disabled:opacity-50"
                   >
                     <Mic className="h-3.5 w-3.5" />
                     {busy ? "Sintetizando..." : "Sintetizar áudio"}
@@ -436,6 +472,7 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
                 <button
                   key={opt.id}
                   type="button"
+                  aria-pressed={filterKind === opt.id}
                   onClick={() => setFilterKind(opt.id)}
                   className={`rounded px-2.5 py-1 transition-colors ${
                     filterKind === opt.id
@@ -566,7 +603,9 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
           }}
         >
           <div
-            className="w-full max-w-md rounded-lg border border-line bg-raised p-4 shadow-xl"
+            ref={deleteDialogRef}
+            tabIndex={-1}
+            className="w-full max-w-md rounded-lg border border-line bg-raised p-4 shadow-xl focus:outline-none"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start gap-3">
@@ -594,6 +633,7 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
             <div className="mt-4 flex justify-end gap-2">
               <button
                 type="button"
+                data-autofocus
                 disabled={deletingId !== null}
                 onClick={() => setPendingDelete(null)}
                 className="rounded-md border border-line-strong bg-raised px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:text-ink disabled:opacity-50"
@@ -604,7 +644,7 @@ export function MediaStudioView({ session }: MediaStudioViewProps) {
                 type="button"
                 disabled={deletingId !== null}
                 onClick={() => void handleDeleteArtifact(pendingDelete)}
-                className="inline-flex items-center gap-1.5 rounded-md bg-danger px-3 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-md bg-danger px-3 py-1.5 text-xs font-semibold text-on-color transition-opacity hover:opacity-90 disabled:opacity-50"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 {deletingId ? "Removendo..." : "Remover"}

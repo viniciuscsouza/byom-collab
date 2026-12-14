@@ -63,7 +63,11 @@ function CodeBlock({ lang, content }: { lang: string; content: string }) {
           <span>{copied ? "Copiado" : "Copiar"}</span>
         </button>
       </div>
-      <pre className="overflow-x-auto p-3.5 font-mono text-xs leading-relaxed text-code-ink">
+      <pre
+        tabIndex={0}
+        aria-label={`Bloco de código ${lang}`}
+        className="overflow-x-auto p-3.5 font-mono text-xs leading-relaxed text-code-ink"
+      >
         <code>{content}</code>
       </pre>
     </div>
