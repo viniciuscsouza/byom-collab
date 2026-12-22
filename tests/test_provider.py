@@ -20,6 +20,7 @@ PROVIDER_ESPERADO = {
     "qwen4-35b-a3b": "Qwen (Alibaba Cloud)",
     "gemma-4": "Google DeepMind",
     "muse-glimmer-30b": "Meta Superintelligence Lab",
+    "muse-glimmer-1.5-30b": "Meta Superintelligence Lab",
     "qwen-image-2.1": "Qwen (Alibaba Cloud)",
     "qwen-image-2.1-turbo-uncensored": "Qwen (Alibaba Cloud)",
     "qwen-image-2.1-omni-uncensored": "ChatR Labs",

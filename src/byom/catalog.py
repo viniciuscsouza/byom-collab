@@ -61,6 +61,13 @@ REASONING_SOURCE_MUSE = (
     "'Thinking Settings' com low/medium/high/xhigh e tabela de benchmarks "
     "'Muse Glimmer-30B High Reasoning'"
 )
+REASONING_SOURCE_MUSE15 = (
+    "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B (README e "
+    "GETTING_STARTED.md, 2026-12-22): 'reasoning_effort ... low, medium, high, "
+    "or xhigh. The default is xhigh. Use high or xhigh for complex problem "
+    "solving, coding, and agentic tasks'; a tabela de benchmarks rotula "
+    "'Muse Glimmer 1.5 (xhigh)'"
+)
 REASONING_SOURCE_GEMMA = (
     "https://unsloth.ai/docs/models/gemma-4.md (2026-11-23): a página NÃO define "
     "reasoning_effort; define <|think|> no system prompt e enable_thinking"
@@ -431,6 +438,7 @@ QWEN38_SOURCE = "https://unsloth.ai/docs/models/qwen3.8.md"
 QWEN4_SOURCE = "https://unsloth.ai/docs/models/qwen4"
 GEMMA4_SOURCE = "https://unsloth.ai/docs/models/gemma-4.md"
 MUSE_SOURCE = "https://unsloth.ai/docs/models/muse-glimmer.md"
+MUSE15_SOURCE = "https://huggingface.co/AtomicChat/Muse-Glimmer-1.5-30B-GGUF"
 IMAGE_SOURCE = "https://unsloth.ai/docs/models/qwen-image-2.1.md"
 FLUX3_SOURCE = (
     "https://huggingface.co/AtomicChat/FLUX-3-Image-Klein-GGUF "
@@ -522,6 +530,35 @@ def qwen4_kv_profile() -> KvProfile:
         checked_at="2026-12-07",
     )
 
+
+#: Forma do KV do Muse Glimmer 1.5 30B. `config.json` `text_config` e metadata
+#: GGUF `muse-glimmer.*` (2026-12-22): 52 camadas com `layer_types`
+#: [sliding, sliding, sliding, full] × 13 → 13 camadas de atenção completa
+#: (3, 7, …, 51) e 39 locais com `sliding_window` 2048; 2 KV heads, head_dim
+#: 128, bfloat16 → 2 B. Por camada completa: 2 × 2 × 128 × 2 = 1 KiB/token; nas
+#: 13 = **13 KiB/token**. As 39 locais somam 39 × 1 KiB × 2048 = 78 MiB fixos.
+#: 128K = 1,71 GiB; 512K = 6,58; 1M = 13,08.
+MUSE15_KV_SOURCE = (
+    "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B/raw/main/config.json "
+    "(text_config, 2026-12-22) e GGUF muse-glimmer.* do AtomicChat (2026-12-22): "
+    "52 camadas [local,local,local,global] × 13, 2 KV heads, head_dim 128, "
+    "sliding_window 2048, bfloat16"
+)
+
+
+def muse15_kv_profile() -> KvProfile:
+    """`ModelEntry.kv_shape` do Muse Glimmer 1.5 30B (config.json, 2026-12-22)."""
+    return KvProfile(
+        layers_full=13,
+        layers_local=39,
+        kv_heads=2,
+        head_dim=128,
+        window=2048,
+        bytes_per_elem=2,
+        source=MUSE15_KV_SOURCE,
+        checked_at="2026-12-22",
+    )
+
 #: Fonte de cada `ModelEntry.provider`: o card/repositório OFICIAL de quem
 #: desenvolve o modelo, todos conferidos em 2026-11-24. Regra do repositório:
 #: nome de empresa entra no catálogo só com fonte datada. Onde o card não cita
@@ -559,6 +596,10 @@ PROVIDER_SOURCES: dict[str, str] = {
     "muse-glimmer-30b": (
         "https://huggingface.co/meta-models/Muse-Glimmer-30B (2026-11-24): o card traz "
         "'Authors: Meta Superintelligence Lab'"
+    ),
+    "muse-glimmer-1.5-30b": (
+        "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B (2026-12-22): "
+        "o card traz 'Authors: Meta Superintelligence Lab'"
     ),
     "qwen-image-2.1": (
         "https://huggingface.co/Qwen/Qwen-Image-2.1 (2026-11-24) é o repo oficial da "
@@ -1156,6 +1197,107 @@ MODELS: tuple[ModelEntry, ...] = (
         reasoning_source=REASONING_SOURCE_MUSE,
     ),
     ModelEntry(
+        "muse-glimmer-1.5-30b", "Muse Glimmer 1.5 30B", "llama-cpp",
+        (
+            Variant(
+                "rco-iq3s", "RCO-IQ3_S (9,92 GiB)", 9.92, 131_072, "T4",
+                context_doc=1_048_576,
+                context_reason="9,92 GiB de pesos + 2 de runtime + 1,71 de KV em "
+                               "128K = 13,63, mais 1,0 de folga = 14,63 <= 15 GiB "
+                               "utilizáveis da T4; 256K (9,92 + 2 + 3,33 = 15,25, "
+                               "mais 1,0 = 16,25) não cabe.",
+                notes=(
+                    "AtomicChat/Muse-Glimmer-1.5-30B-GGUF (2026-12-22): "
+                    "Muse-Glimmer-1.5-30B-RCO-10650M-IQ3_S_RCO.gguf tem "
+                    "10.649.952.032 B = 9,92 GiB; top-1 do card: 90,451% em "
+                    "texto e 90,634% em código contra o BF16.",
+                ),
+            ),
+            Variant(
+                "iq4xs", "IQ4_XS (14,17 GiB)", 14.17, 524_288, "L4",
+                context_doc=1_048_576,
+                context_reason="14,17 GiB de pesos + 2 de runtime + 6,58 de KV em "
+                               "512K = 22,75, mais 1,2 de folga = 23,95 <= 24 GiB "
+                               "da L4; 1M (14,17 + 2 + 13,08 = 29,25, mais 1,2 = "
+                               "30,45) não cabe.",
+                notes=(
+                    "AtomicChat/Muse-Glimmer-1.5-30B-GGUF (2026-12-22): "
+                    "Muse-Glimmer-1.5-30B-IQ4_XS.gguf tem 15.218.454.048 B = "
+                    "14,17 GiB; top-1 do card: 95,668% em texto contra o BF16; "
+                    "68,3 tok/s de geração na A100 (mais rápido do card).",
+                ),
+            ),
+            Variant(
+                "q6k", "Q6_K (21,30 GiB)", 21.30, 1_048_576, "A100-40",
+                context_doc=1_048_576,
+                context_reason="21,30 GiB de pesos + 2 de runtime + 13,08 de KV em "
+                               "1M = 36,38, mais 2,0 de folga = 38,38 <= 40 GiB da "
+                               "A100-40; é o contexto máximo documentado "
+                               "(1.048.576). A L4 não comporta (36,38 + 1,2 > 24).",
+                notes=(
+                    "AtomicChat/Muse-Glimmer-1.5-30B-GGUF (2026-12-22): "
+                    "Muse-Glimmer-1.5-30B-Q6_K.gguf tem 22.867.239.488 B = "
+                    "21,30 GiB; top-1 do card: 98,644% em texto contra o BF16.",
+                ),
+            ),
+            Variant(
+                "q8", "Q8_0 (27,58 GiB)", 27.58, 1_048_576, "A100-80",
+                context_doc=1_048_576,
+                context_reason="27,58 GiB de pesos + 2 de runtime + 13,08 de KV em "
+                               "1M = 42,66, mais 4,0 de folga = 46,66 <= 80 GiB da "
+                               "A100-80; é o contexto máximo documentado "
+                               "(1.048.576). A A100-40 não comporta (42,66 + 2,0 > 40).",
+                notes=(
+                    "AtomicChat/Muse-Glimmer-1.5-30B-GGUF (2026-12-22): "
+                    "Muse-Glimmer-1.5-30B-Q8_0.gguf tem 29.612.982.336 B = "
+                    "27,58 GiB; top-1 do card: 99,285% em texto contra o BF16 "
+                    "(melhor retenção do card); Q8_0 em 1M só cabe na A100-80 "
+                    "(na A100-40 o teto fica em ~656K: 512K cabe, 768K não).",
+                ),
+            ),
+        ),
+        MUSE15_SOURCE,
+        provider="Meta Superintelligence Lab",
+        notes=(
+            "Arquitetura (config.json text_config e GGUF muse-glimmer.*, "
+            "2026-12-22): 52 camadas [local, local, local, global] × 13 (13 de "
+            "atenção completa, 39 com sliding_window 2048), 32 heads de atenção, "
+            "2 KV heads, head_dim 128, bfloat16; max_position_embeddings "
+            "1.048.576 (o card diz '1M+').",
+            "Pesos: GGUFs da AtomicChat/Muse-Glimmer-1.5-30B-GGUF na revisão "
+            "3ec0864b; a árvore do repo tem 54 arquivos (24 GGUFs de "
+            "quantização, 2 projetores e 2 drafters DFlash-2) e o card publica "
+            "tabelas de top-1/KL contra o BF16.",
+            "KV pela arquitetura: 13 KiB/token nas 13 camadas completas "
+            "(2×2×128×2 B) + 78 MiB fixos das 39 locais presas na janela de 2048; "
+            "128K = 1,71 GiB, 512K = 6,58, 1M = 13,08.",
+            "Build fixada b13599 (release 2026-12-22T08:47:19Z, commit 06a0bf671, "
+            "104 commits à frente do af0cdb0a1e50 medido no card da AtomicChat, "
+            "inclui o PR #35153 de visão/vídeo 1.5; sha256 do asset conferido no "
+            "download). --jinja é default e --spec-type aceita draft-dflash2; "
+            "NÃO existe --cache-type-k-swa (PR #35154 aberto).",
+            "Perfis text-only (sem mmproj_pattern) para preservar a janela longa. "
+            "O mmproj-Muse-Glimmer-1.5-30B-BF16.gguf tem 3.852.786.720 B = "
+            "3,59 GiB; com ele a T4 não comportaria nem 32K (9,92 + 3,59 + 2 + "
+            "0,49 = 16,00), a L4 cairia para ~232K e a A100-40 para ~868K (a "
+            "A100-80 aguentaria 1M).",
+            "O drafter DFlash-2 opcional (dflash-Muse-Glimmer-1.5-30B-Q4_0.gguf "
+            "1.573.620.736 B = 1,47 GiB; dflash-Muse-Glimmer-1.5-30B-Q8_0.gguf "
+            "2.959.526.912 B = 2,76 GiB, no mesmo repo) NÃO foi ligado; nenhum "
+            "perfil declara [worker.spec].",
+            "Sampling do card (README e GETTING_STARTED, 2026-12-22): temperature "
+            "1.0, top_p 0.95, top_k 64; o card não cita min_p e o default do "
+            "llama.cpp é 0.05, então o perfil passa min_p 0.0 explícito.",
+            "Raciocínio: reasoning_effort low/medium/high/xhigh, default xhigh; "
+            "o card recomenda high/xhigh para código e agentes e rotula os "
+            "benchmarks de 'Muse Glimmer 1.5' como (xhigh).",
+        ),
+        sampling={"temperature": 1.0, "top_p": 0.95, "top_k": 64, "min_p": 0.0},
+        reasoning_effort="xhigh",
+        reasoning_source=REASONING_SOURCE_MUSE15,
+        kv_shape=muse15_kv_profile(),
+    ),
+    ModelEntry(
         "qwen-image-2.1", "Qwen-Image-2.1", "image",
         (
             Variant("fp8-int8", "FP8 repo / INT8-ConvRot", 12.07, 0, "L4",
@@ -1495,6 +1637,25 @@ PROFILE_CONTEXTS: tuple[ProfileContext, ...] = (
     ProfileContext("muse-glimmer-30b-q4-gguf", "muse-glimmer-30b", "q4", 131_072, 65_536,
                    "A100-40", "17 GiB pesos + 0,65 visão + 2 runtime + 4 KV = 23,65: não "
                               "cabe em L4 com a folga de 1,2 GiB."),
+    ProfileContext("muse-glimmer-1.5-30b-rco-iq3s", "muse-glimmer-1.5-30b", "rco-iq3s",
+                   1_048_576, 131_072, "T4",
+                   "9,92 GiB de pesos + 2 de runtime + 1,71 de KV em 128K = 13,63, "
+                   "mais 1,0 de folga = 14,63 <= 15 GiB utilizáveis da T4; 256K "
+                   "(15,25) não cabe."),
+    ProfileContext("muse-glimmer-1.5-30b-iq4xs", "muse-glimmer-1.5-30b", "iq4xs",
+                   1_048_576, 524_288, "L4",
+                   "14,17 GiB de pesos + 2 de runtime + 6,58 de KV em 512K = 22,75, "
+                   "mais 1,2 de folga = 23,95 <= 24 GiB da L4; 1M (29,25) não cabe."),
+    ProfileContext("muse-glimmer-1.5-30b-q6k", "muse-glimmer-1.5-30b", "q6k",
+                   1_048_576, 1_048_576, "A100-40",
+                   "21,30 GiB de pesos + 2 de runtime + 13,08 de KV em 1M = 36,38, "
+                   "mais 2,0 de folga = 38,38 <= 40 GiB da A100-40; a L4 não "
+                   "comporta."),
+    ProfileContext("muse-glimmer-1.5-30b-q8", "muse-glimmer-1.5-30b", "q8",
+                   1_048_576, 1_048_576, "A100-80",
+                   "27,58 GiB de pesos + 2 de runtime + 13,08 de KV em 1M = 42,66, "
+                   "mais 4,0 de folga = 46,66 <= 80 GiB da A100-80; a A100-40 não "
+                   "comporta (42,66 + 2,0 > 40)."),
     ProfileContext("qwen-image-2.1-q4km", "qwen-image-2.1", "q4km", 0, 1,
                    "T4", "Modelo de difusão não tem janela autoregressiva; 1 é sentinela. "
                          "9,22 GiB de pesos + 2 de runtime + 1,0 de folga = 12,22 <= 15 GiB "

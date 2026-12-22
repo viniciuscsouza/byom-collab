@@ -86,6 +86,7 @@ orçamento de `byom up` para filtrar a listagem; ele não altera a GPU declarada
 | Ternary Bonsai 2.5 27B | Prism ML | llama.cpp | Q2_0 (upstream) / PTQ1_0 / PTQ1_0-MTP (fork PrismML nos dois últimos) | 7,15 / 5,58 / 5,80 GiB | 262.144 | 32.768 / 65.536 / 65.536 | **T4** nos três |
 | Gemma 4 | Google DeepMind | llama.cpp | E4B / 12B / 26B-A4B / 31B, 4 bit | 6 / 8 / 18 / 20 GiB | 131.072 (E2B/E4B), 262.144 (demais) | 65.536 / 32.768 / 32.768 / 131.072 | T4 / T4 / **A100 40** / A100 40 |
 | Muse Glimmer 30B | Meta Superintelligence Lab | llama.cpp | 2 bit / 4 bit / 6 bit | 12 / 17 / 22 GiB | 131.072 (até 262.144) | 32.768 / 65.536 / 131.072 | L4 / A100 40 / A100 40 |
+| Muse Glimmer 1.5 30B | Meta Superintelligence Lab | llama.cpp | RCO-IQ3_S / IQ4_XS / Q6_K / Q8_0 — pesos AtomicChat | 9,9 / 14,2 / 21,3 / 27,6 GiB | 1.048.576 | 131.072 / 524.288 / 1.048.576 / 1.048.576 | **T4** / L4 / **A100 40** / A100 80 |
 | Qwen-Image-2.1 | Qwen (Alibaba Cloud) | image | INT8-ConvRot (12,07 GiB) / GGUF Q4_K (9,22 GiB) | 12,1 / 9,2 GiB | n/a | n/a | L4 / **T4** |
 | Qwen-Image-2.1 Turbo Uncensored | Qwen (Alibaba Cloud) | image | AD-Q4_K / Q8_0 (encoder abliterado + denoiser Turbo, AtomicChat) | 9,47 / 15,81 GiB | n/a | n/a | **T4** / L4 |
 | Qwen-Image-2.1 Omni Uncensored | ChatR Labs | image | GGUF Q4_K_M / Q8_0 (adaptador Omni + componentes Qwen-Image-2.1) | 9,48 / 12,47 GiB | n/a | n/a | **T4** / L4 |
@@ -163,7 +164,8 @@ máximo documentado nunca é usado para alocar uma GPU incapaz de comportar o
 cache KV.
 
 `reasoning_effort` também é uma propriedade do modelo no catálogo, com a fonte
-registrada em `ModelEntry.reasoning_source` (todas conferidas em 2026-11-23):
+registrada em `ModelEntry.reasoning_source` (conferidas em 2026-11-23, e em
+2026-12-22 para o Muse Glimmer 1.5):
 
 | Modelo | Padrão documentado | Fonte |
 | :--- | :--- | :--- |
@@ -171,6 +173,7 @@ registrada em `ModelEntry.reasoning_source` (todas conferidas em 2026-11-23):
 | Qwen3.8 27B | `xhigh` | unsloth.ai/docs/models/qwen3.8.md — "xhigh (default)" e "xhigh reasoning" nas configurações de benchmark |
 | Qwen4 35B-A3B | `high` | unsloth.ai/docs/models/qwen4 e `Qwen/Qwen4-35B-A3B/README.md` — default `high`, níveis `xhigh`/`high`/`low`/`off`; o gateway normaliza `enable_thinking: false` e `reasoning_effort: "off"` para evitar erro 500 no template Jinja |
 | Muse Glimmer 30B | `high` | unsloth.ai/docs/models/muse-glimmer.md — "Thinking Settings" lista low/medium/high/xhigh e a tabela de benchmark diz "High Reasoning" |
+| Muse Glimmer 1.5 30B | `xhigh` | huggingface.co/meta-models/Muse-Glimmer-1.5-30B (README e GETTING_STARTED.md, 2026-12-22) — default xhigh; recomenda high/xhigh para código e agentes; benchmark rotulado (xhigh) |
 | Gemma 4 | nenhum | unsloth.ai/docs/models/gemma-4.md — a página **não** define `reasoning_effort`; define `<|think|>` e `enable_thinking`. Nenhum valor foi inventado. |
 | Qwen-Image-2.1 | nenhum | modelo de difusão; sem campo de raciocínio de chat |
 
@@ -207,7 +210,11 @@ conta é 22,15 + 0,65 visão + 2 runtime + 2,08 de KV em 128K + 0,47 do drafter 
 27,35, mais 2,0 de folga = 29,35 <= 40 GiB da A100-40; o custo do drafter entra
 no orçamento em qualquer perfil que ligue `[worker] dspark = true`, e
 `available_profiles` recusa o campo sem `drafter_pattern`. Muse Glimmer usa o
-release fixado `b12649` do upstream.
+release fixado `b12649` do upstream. O Muse Glimmer 1.5 usa **b13599**
+(2026-12-22, commit `06a0bf671`, sha256 conferido), 104 commits à frente do
+`af0cdb0a1e50` medido no card da AtomicChat, com o PR #35153 (visão/vídeo 1.5);
+os perfis são text-only (o `mmproj` BF16 de 3,59 GiB ficou fora) e o KV vem da
+arquitetura (13 KiB/token + 78 MiB).
 Qwen3.8 mantém o perfil AWQ existente para vLLM e adiciona opções GGUF. Os
 perfis do Gemma 4 carregam uma chave explícita `thinking_policy` vinda do
 catálogo: o gateway adiciona `<|think|>` no início do system prompt (criando a
@@ -217,7 +224,7 @@ incluiu o token, limpou o histórico ou enviou `enable_thinking: false` mantém
 sua intenção. Todos os binários são baixados de URLs fixadas com SHA-256 dos
 assets de release; repositório do modelo, quantização e padrão de revisão são
 fixos no perfil — sem `@latest`. Os assets CUDA dos perfis `llama-cpp` são os
-builds `cuda-12.8` do upstream (`b12611`/`b12649`) e do fork PrismML (12.8):
+builds `cuda-12.8` do upstream (`b12611`/`b12649`/`b13599`) e do fork PrismML (12.8):
 eles trazem SASS para sm_86/sm_89/sm_120 e PTX para sm_75/sm_80/sm_90, então
 L4 (SASS) e T4/A100/H100 (JIT no primeiro load) funcionam. Os assets `cuda-13.x`
 não servem: só têm SASS para sm_86/89/120/121 e PTX novo demais para o driver
@@ -355,7 +362,8 @@ alcançam seu `localhost`) e Claude Code (usa a API Messages da Anthropic em
 **Raciocínio (Reasoning):** cada modelo traz seu padrão documentado no catálogo;
 o perfil o herda e o cliente pode sobrescrevê-lo por requisição. Se o cliente
 omitir `chat_template_kwargs.reasoning_effort`, o gateway injeta esse valor —
-`high` para Inkling 2 Mini, `xhigh` para Qwen3.8, `high` para Muse Glimmer. Para
+`high` para Inkling 2 Mini, `xhigh` para Qwen3.8, `high` para Muse Glimmer e
+`xhigh` para Muse Glimmer 1.5. Para
 Gemma 4 o valor no catálogo é `null` (a página não define o campo) e **nada é
 injetado**. Os valores válidos são exatamente `none`, `minimal`, `low`,
 `medium`, `high`, `xhigh`, `max`, validados em `config.toml`, `session.json` e na
@@ -403,7 +411,7 @@ perfis definem os campos ligados ao modelo):
 | `model` | `philbert440/Qwen3.8-27B-W4A16-AWQ` | Checkpoint servido pelo vLLM |
 | `served_model_name` | `qwen3.8-27b` | ID do modelo exposto pela API |
 | `max_model_len` | `16384` | Tamanho máximo de contexto |
-| `reasoning_effort` | herdado | Padrão documentado do modelo no catálogo (Qwen3.8 `xhigh`, Inkling `high`, Muse `high`; Gemma/imagem omitido). Um perfil ou o cliente pode sobrescrevê-lo. |
+| `reasoning_effort` | herdado | Padrão documentado do modelo no catálogo (Qwen3.8 `xhigh`, Inkling `high`, Muse 1.0 `high`, Muse 1.5 `xhigh`; Gemma/imagem omitido). Um perfil ou o cliente pode sobrescrevê-lo. |
 | `gpu` | `L4` | Aceleradora solicitada |
 | `gpu_high_mem` | `false` | Solicita runtime de memória estendida (A100; exige plano elegível) |
 | `idle_timeout_min` | `20` | Tempo de ociosidade antes do desligamento |

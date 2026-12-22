@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
 
 from byom import catalog, config
+
+FIXTURE = Path(__file__).parent / "fixtures" / "hf_files.json"
 
 
 def test_catalogo_valido_e_vram_oficial_aproximada_no_colab():
@@ -460,6 +463,10 @@ def test_contexto_documentado_servido_e_motivo():
     assert served["qwen4-35b-a3b-sc117-q6"] == 1_048_576
     assert served["qwen-image-2.1-omni-uncensored-q4km"] == 1
     assert served["qwen-image-2.1-omni-uncensored-q8"] == 1
+    assert served["muse-glimmer-1.5-30b-rco-iq3s"] == 131_072
+    assert served["muse-glimmer-1.5-30b-iq4xs"] == 524_288
+    assert served["muse-glimmer-1.5-30b-q6k"] == 1_048_576
+    assert served["muse-glimmer-1.5-30b-q8"] == 1_048_576
     assert all(item.reason for item in catalog.PROFILE_CONTEXTS)
     assert len(served) == 45
 
@@ -1087,3 +1094,134 @@ def test_min_gpu_for_respeita_o_kv_cache_dtype():
     assert catalog.min_gpu_for(
         "qwen3.8-27b-awq", "q4-awq", ctx, kv_cache_dtype="fp16"
     ) == "A100-40", "a GPU mínima exibida precisa caber no orçamento declarado"
+
+
+# ---------------------------------------------------------------------------
+# Muse Glimmer 1.5 30B (GGUFs da AtomicChat)
+# ---------------------------------------------------------------------------
+
+MUSE15_ID = "muse-glimmer-1.5-30b"
+MUSE15_REPO = "AtomicChat/Muse-Glimmer-1.5-30B-GGUF"
+
+
+def test_kv_do_muse15_vem_do_config_json_e_bate_com_a_conta_manual():
+    modelo = catalog.model_by_id(MUSE15_ID)
+    shape = modelo.kv_shape
+    assert shape is not None
+    assert shape == catalog.muse15_kv_profile()
+    assert (
+        shape.layers_full,
+        shape.layers_local,
+        shape.kv_heads,
+        shape.head_dim,
+        shape.window,
+    ) == (13, 39, 2, 128, 2048)
+    assert shape.layers_total == 52
+    assert shape.bytes_per_elem == 2
+    assert shape.checked_at == "2026-12-22"
+    assert "huggingface.co/meta-models/Muse-Glimmer-1.5-30B/raw/main/config.json" in shape.source
+
+    # 13 KiB/token nas 13 completas + 78 MiB fixos das 39 locais de 2048.
+    assert catalog.kv_cache_gib(32_768, modelo, runtime="llama-cpp") == pytest.approx(0.49)
+    assert catalog.kv_cache_gib(131_072, modelo, runtime="llama-cpp") == pytest.approx(1.71)
+    assert catalog.kv_cache_gib(524_288, modelo, runtime="llama-cpp") == pytest.approx(6.58)
+    assert catalog.kv_cache_gib(1_048_576, modelo, runtime="llama-cpp") == pytest.approx(13.08)
+
+    # O Muse Glimmer 1.0 continua no heurístico (não foi tocado).
+    assert catalog.model_by_id("muse-glimmer-30b").kv_shape is None
+
+
+def test_numeros_das_variantes_do_muse15_vem_do_tree_do_hf():
+    data = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    tree = {item["path"]: item["size"] for item in data["repos"][MUSE15_REPO]}
+    esperado = {
+        "rco-iq3s": (
+            "Muse-Glimmer-1.5-30B-RCO-10650M-IQ3_S_RCO.gguf",
+            10_649_952_032,
+            9.92,
+            131_072,
+            "T4",
+            "90,451%",
+        ),
+        "iq4xs": (
+            "Muse-Glimmer-1.5-30B-IQ4_XS.gguf",
+            15_218_454_048,
+            14.17,
+            524_288,
+            "L4",
+            "95,668%",
+        ),
+        "q6k": (
+            "Muse-Glimmer-1.5-30B-Q6_K.gguf",
+            22_867_239_488,
+            21.30,
+            1_048_576,
+            "A100-40",
+            "98,644%",
+        ),
+        "q8": (
+            "Muse-Glimmer-1.5-30B-Q8_0.gguf",
+            29_612_982_336,
+            27.58,
+            1_048_576,
+            "A100-80",
+            "99,285%",
+        ),
+    }
+    for variant_id, (arquivo, nbytes, gib, contexto, gpu, top1) in esperado.items():
+        assert tree[arquivo] == nbytes, arquivo
+        variant = catalog.variant_by_id(MUSE15_ID, variant_id)
+        assert variant.memory_gib == gib
+        assert variant.context == contexto
+        assert variant.min_gpu == gpu
+        assert variant.context_doc == 1_048_576
+        assert variant.context_reason
+        assert variant.vision_gib == 0
+        notas = " ".join(variant.notes)
+        assert f"{nbytes:,}".replace(",", ".") in notas
+        assert "2026-12-22" in notas
+        assert MUSE15_REPO in notas
+        assert top1 in notas
+    assert "68,3 tok/s" in " ".join(
+        catalog.variant_by_id(MUSE15_ID, "iq4xs").notes
+    )
+
+
+def test_check_fit_dos_limites_do_muse15():
+    rco = catalog.check_fit(MUSE15_ID, "rco-iq3s", "T4", 131_072)
+    assert rco.fits is True
+    assert rco.required_gib == pytest.approx(13.63)
+    assert not catalog.check_fit(MUSE15_ID, "rco-iq3s", "T4", 262_144).fits
+
+    iq4 = catalog.check_fit(MUSE15_ID, "iq4xs", "L4", 524_288)
+    assert iq4.fits is True
+    assert iq4.required_gib == pytest.approx(22.75)
+    assert not catalog.check_fit(MUSE15_ID, "iq4xs", "L4", 1_048_576).fits
+
+    q6k = catalog.check_fit(MUSE15_ID, "q6k", "A100-40", 1_048_576)
+    assert q6k.fits is True
+    assert q6k.required_gib == pytest.approx(36.38)
+    assert not catalog.check_fit(MUSE15_ID, "q6k", "L4", 1_048_576).fits
+
+    q8_40 = catalog.check_fit(MUSE15_ID, "q8", "A100-40", 1_048_576)
+    assert q8_40.fits is False
+    assert q8_40.required_gib == pytest.approx(42.66)
+    q8_80 = catalog.check_fit(MUSE15_ID, "q8", "A100-80", 1_048_576)
+    assert q8_80.fits is True
+    assert q8_80.required_gib == pytest.approx(42.66)
+
+
+def test_reasoning_e_sampling_do_muse15():
+    modelo = catalog.model_by_id(MUSE15_ID)
+    assert modelo.reasoning_effort == "xhigh"
+    assert (
+        "GETTING_STARTED" in catalog.REASONING_SOURCE_MUSE15
+        or "default is xhigh" in catalog.REASONING_SOURCE_MUSE15
+    )
+    assert "2026-12-22" in catalog.REASONING_SOURCE_MUSE15
+    assert modelo.sampling == {
+        "temperature": 1.0,
+        "top_p": 0.95,
+        "top_k": 64,
+        "min_p": 0.0,
+    }

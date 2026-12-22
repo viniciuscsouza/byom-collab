@@ -1,0 +1,35 @@
+name = "Muse Glimmer 1.5 30B (RCO-IQ3_S, 128K)"
+description = "GGUF RCO-IQ3_S de 9,92 GiB (AtomicChat): 128K na T4 com o KV da arquitetura (13 KiB/token + 78 MiB)."
+opencode_output_limit = 8192
+runtime = "llama-cpp"
+catalog_model = "muse-glimmer-1.5-30b"
+catalog_variant = "rco-iq3s"
+
+[config]
+model = "muse-glimmer-1.5-30b"
+served_model_name = "muse-glimmer-1.5-30b"
+max_model_len = 131072
+gpu = "T4"
+gpu_high_mem = false
+vllm_spec = "vllm"
+vllm_enforce_eager = false
+vllm_language_model_only = true
+gpu_memory_utilization = 0.92
+enable_auto_tool_choice = true
+tool_call_parser = "qwen3_coder"
+reasoning_parser = "qwen3"
+
+# Build b13599 (2026-12-22, commit 06a0bf671): 104 commits à frente do
+# af0cdb0a1e50 medido no card da AtomicChat, com --jinja default e PR #35153.
+# KV pela arquitetura: 13 camadas completas (13 KiB/token) + 39 locais de 2048
+# (78 MiB fixos) = 1,71 GiB em 128K. Text-only: sem mmproj.
+[worker]
+binary_url = "https://github.com/ggml-org/llama.cpp/releases/download/b13599/llama-b13599-bin-ubuntu-cuda-12.8-x64.tar.gz"
+binary_sha256 = "1d3ee1d941af17760bb298287fc6bbe8342899176878432a8734334552bb9745"
+binary_dir = "llama.cpp"
+model_repo = "AtomicChat/Muse-Glimmer-1.5-30B-GGUF"
+model_revision = "3ec0864baaf8e239f13e7801732d3edd099e5726"
+model_patterns = ["Muse-Glimmer-1.5-30B-RCO-10650M-IQ3_S_RCO.gguf"]
+main_pattern = "Muse-Glimmer-1.5-30B-RCO-10650M-IQ3_S_RCO.gguf"
+llama_jinja = true
+flash_attn = true
