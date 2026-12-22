@@ -30,6 +30,10 @@ PROFILE_IDS = {
     "gemma-4-31b-q4-gguf",
     "muse-glimmer-30b-q2-gguf",
     "muse-glimmer-30b-q4-gguf",
+    "muse-glimmer-1.5-30b-rco-iq3s",
+    "muse-glimmer-1.5-30b-iq4xs",
+    "muse-glimmer-1.5-30b-q6k",
+    "muse-glimmer-1.5-30b-q8",
     "qwen-image-2.1-q4km",
     "qwen-image-2.1-fp8",
     "qwen-image-2.1-turbo-uncensored-q4k",
@@ -388,6 +392,83 @@ def test_perfis_atomicchat_nao_alteram_os_perfis_unsloth():
     assert unsloth.worker["model_repo"] == "unsloth/Inkling-2-Mini-GGUF"
     assert unsloth.worker["main_pattern"] == "Mainline_Support/Inkling-2-Mini-UD-IQ2_XXS.gguf_file"
     assert unsloth.settings["gpu"] == "T4"
+
+
+# ---------------------------------------------------------------------------
+# Perfis do Muse Glimmer 1.5 30B (GGUFs da AtomicChat, build b13599)
+# ---------------------------------------------------------------------------
+
+
+def test_perfis_do_muse15_sao_text_only_e_usam_a_build_b13599():
+    perfis = {profile.id: profile for profile in config.available_profiles()}
+    esperado = {
+        "muse-glimmer-1.5-30b-rco-iq3s": (
+            "Muse-Glimmer-1.5-30B-RCO-10650M-IQ3_S_RCO.gguf",
+            "T4",
+            False,
+            131_072,
+            "rco-iq3s",
+        ),
+        "muse-glimmer-1.5-30b-iq4xs": (
+            "Muse-Glimmer-1.5-30B-IQ4_XS.gguf",
+            "L4",
+            False,
+            524_288,
+            "iq4xs",
+        ),
+        "muse-glimmer-1.5-30b-q6k": (
+            "Muse-Glimmer-1.5-30B-Q6_K.gguf",
+            "A100",
+            False,
+            1_048_576,
+            "q6k",
+        ),
+        "muse-glimmer-1.5-30b-q8": (
+            "Muse-Glimmer-1.5-30B-Q8_0.gguf",
+            "A100",
+            True,
+            1_048_576,
+            "q8",
+        ),
+    }
+    ordem = ["T4", "L4", "A100-40", "A100-80"]
+    for profile_id, (arquivo, gpu, high_mem, contexto, variant_id) in esperado.items():
+        profile = perfis[profile_id]
+        assert profile.catalog_model == "muse-glimmer-1.5-30b"
+        assert profile.catalog_variant == variant_id
+        assert profile.settings["gpu"] == gpu
+        assert bool(profile.settings["gpu_high_mem"]) is high_mem
+        assert profile.settings["max_model_len"] == contexto
+        worker = profile.worker or {}
+        assert worker["model_repo"] == "AtomicChat/Muse-Glimmer-1.5-30B-GGUF"
+        assert worker["model_revision"] == "3ec0864baaf8e239f13e7801732d3edd099e5726"
+        assert worker["main_pattern"] == arquivo
+        assert worker["model_patterns"] == [arquivo]
+        assert "mmproj_pattern" not in worker
+        assert "drafter_pattern" not in worker
+        assert "spec" not in worker
+        assert worker["llama_jinja"] is True
+        assert worker["flash_attn"] is True
+        assert worker["binary_url"] == (
+            "https://github.com/ggml-org/llama.cpp/releases/download/b13599/"
+            "llama-b13599-bin-ubuntu-cuda-12.8-x64.tar.gz"
+        )
+        assert worker["binary_sha256"] == (
+            "1d3ee1d941af17760bb298287fc6bbe8342899176878432a8734334552bb9745"
+        )
+        assert "reasoning_effort" not in profile.settings
+        cfg = config.Config()
+        config.apply_profile(cfg, profile_id)
+        fit = config.check_compatibility(cfg)
+        assert fit.fits, (profile_id, fit.reason)
+        assert fit.available_gib - fit.required_gib >= fit.headroom_gib
+        gpu_id = catalog.resolve_gpu(gpu, high_mem).id
+        assert catalog.min_gpu_for("muse-glimmer-1.5-30b", variant_id, contexto) == gpu_id
+        anterior = ordem[ordem.index(gpu_id) - 1] if ordem.index(gpu_id) else None
+        if anterior is not None:
+            assert not catalog.check_fit(
+                "muse-glimmer-1.5-30b", variant_id, anterior, contexto
+            ).fits, (profile_id, anterior)
 
 
 # ---------------------------------------------------------------------------

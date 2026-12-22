@@ -531,6 +531,26 @@ def test_match_file_tolera_o_caminho_do_repo_com_pasta(prepare_module):
     ).startswith("Mainline_Support/")
 
 
+@pytest.mark.parametrize(
+    "profile_id",
+    [
+        "muse-glimmer-1.5-30b-rco-iq3s",
+        "muse-glimmer-1.5-30b-iq4xs",
+        "muse-glimmer-1.5-30b-q6k",
+        "muse-glimmer-1.5-30b-q8",
+    ],
+)
+def test_padroes_dos_perfis_muse15_existem_na_fixture(prepare_module, profile_id):
+    profile = config.load_profile(profile_id)
+    worker = profile.worker or {}
+    repo = worker["model_repo"]
+    assert repo == "AtomicChat/Muse-Glimmer-1.5-30B-GGUF"
+    patterns = [worker["main_pattern"]]
+    patterns.extend(worker.get("model_patterns", []))
+    for pattern in patterns:
+        assert prepare_module.match_file(HF_FILES[repo], pattern), (profile_id, pattern)
+
+
 def test_revisao_do_perfil_resolve_principal_e_auxiliares(prepare_module):
     revision = "a" * 40
     auxiliar = "b" * 40
