@@ -27,6 +27,7 @@ PROVIDER_ESPERADO = {
     "minimax-m3.1-flash": "MiniMax",
     "glm-5.3-flash": "Z.ai",
     "deepseek-v4.1-flash": "DeepSeek",
+    "glm-5.4-uncensored": "Z.ai",
     "ternary-bonsai-2.5-27b": "Prism ML",
     "qwen3-tts": "Qwen (Alibaba Cloud)",
 }

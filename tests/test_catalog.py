@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -202,12 +203,46 @@ def test_todo_perfil_aplicado_cabe_com_margem():
 
 
 def test_modelos_grandes_sem_perfil_executavel():
-    for model_id in ("minimax-m3.1-flash", "glm-5.3-flash", "deepseek-v4.1-flash"):
+    for model_id in (
+        "minimax-m3.1-flash",
+        "glm-5.3-flash",
+        "deepseek-v4.1-flash",
+        "glm-5.4-uncensored",
+    ):
         model = catalog.model_by_id(model_id)
         assert all(not variant.available and variant.reason for variant in model.variants)
         result = catalog.check_fit(model_id, model.variants[0].id, "H100-80")
         assert not result.fits
         assert "NAO CABE" not in result.reason  # motivo legível, não rótulo de tabela
+
+
+def test_glm_54_uncensored_variantes_e_bytes_dos_shards():
+    model = catalog.model_by_id("glm-5.4-uncensored")
+    assert {variant.id for variant in model.variants} == {"iq1-m", "iq2-xxs"}
+    # Bytes somados da árvore da API do HF (AtomicChat/GLM-5.4-Uncensored-GSQ-RCO-GGUF,
+    # 2026-12-24). O teste recai sobre a soma citada nos notes: se a fonte mudar,
+    # atualize os dois lados e registre a data da nova conferência.
+    esperado = {
+        "iq1-m": (172.29, 5, 184_996_666_976),
+        "iq2-xxs": (196.90, 6, 211_420_782_304),
+    }
+    for variant in model.variants:
+        memory_gib, shards, total_bytes = esperado[variant.id]
+        assert variant.memory_gib == memory_gib
+        assert not variant.available
+        assert variant.min_gpu == "H100-80"
+        assert variant.reason
+        nota_shards = next(
+            nota for nota in variant.notes if nota.startswith("Shards em bytes:")
+        )
+        antes_do_total = nota_shards.split("=", 1)[0]
+        tamanhos = [
+            int(valor.replace(".", ""))
+            for valor in re.findall(r"\d{1,3}(?:\.\d{3})+", antes_do_total)
+        ]
+        assert len(tamanhos) == shards
+        assert sum(tamanhos) == total_bytes
+        assert f"{total_bytes:,}".replace(",", ".") in nota_shards
 
 
 def test_saidas_dos_comandos():
