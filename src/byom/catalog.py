@@ -598,6 +598,11 @@ PROVIDER_SOURCES: dict[str, str] = {
         "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash (2026-11-24): repo "
         "oficial da org DeepSeek"
     ),
+    "glm-5.4-uncensored": (
+        "https://huggingface.co/zai-org/GLM-5.4-BF16 (2026-12-24): repo oficial da "
+        "Z.ai; o card da AtomicChat declara base_model zai-org/GLM-5.4-BF16 "
+        "(quantized_by AtomicChat)"
+    ),
     "ternary-bonsai-2.5-27b": (
         "https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF (2026-11-24): o "
         "card NÃO declara uma frase de empresa — linka 'Prism ML Website' "
@@ -1415,6 +1420,75 @@ MODELS: tuple[ModelEntry, ...] = (
         "https://unsloth.ai/docs/models/deepseek-v4.1-flash.md",
         provider="DeepSeek",
         notes=("1 bit 128-145 GB; Q8_K_XL 508,4 GB; requer 128 GB+ de RAM.",),
+    ),
+    ModelEntry(
+        "glm-5.4-uncensored", "GLM-5.4 Uncensored", "llama-cpp",
+        (
+            Variant(
+                "iq1-m", "GSQ-RCO IQ1_M (185,00 GB / 172,29 GiB, 5 partes)",
+                172.29, 32_768, "H100-80",
+                available=False,
+                reason="Não cabe em GPU única do Colab: 172,29 GiB de pesos contra "
+                       "80 GiB da H100-80, a maior GPU do catálogo; exige multi-GPU "
+                       "e build do llama.cpp com GLM Loop (PR "
+                       "ggml-org/llama.cpp#35707, aberto em 2026-12-24).",
+                notes=(
+                    "AtomicChat/GLM-5.4-Uncensored-GSQ-RCO-GGUF "
+                    "(https://huggingface.co/AtomicChat/"
+                    "GLM-5.4-Uncensored-GSQ-RCO-GGUF, árvore da API do HF em "
+                    "2026-12-24): quantização experimental text-only GSQ-RCO em 5 "
+                    "shards `GLM-5.4-Uncensored-GSQ-RCO-IQ1_M-0000N-of-00005.gguf`.",
+                    "Shards em bytes: 39.978.083.040 + 39.617.992.864 + "
+                    "39.265.825.312 + 39.934.980.480 + 26.199.785.280 = "
+                    "184.996.666.976 B = 185,00 GB = 172,29 GiB.",
+                    "Text-only: sem mmproj e sem drafter separado; arquitetura "
+                    "glm-loop: 28 de 78 blocos rodam duas vezes com KV separado "
+                    "por passada; edit de recusa embutido nos pesos; licença "
+                    "GLM-5.4.",
+                ),
+            ),
+            Variant(
+                "iq2-xxs", "GSQ-RCO IQ2_XXS (211,42 GB / 196,90 GiB, 6 partes)",
+                196.90, 32_768, "H100-80",
+                available=False,
+                reason="Não cabe em GPU única do Colab: 196,90 GiB de pesos contra "
+                       "80 GiB da H100-80, a maior GPU do catálogo; exige multi-GPU "
+                       "e build do llama.cpp com GLM Loop (PR "
+                       "ggml-org/llama.cpp#35707, aberto em 2026-12-24).",
+                notes=(
+                    "AtomicChat/GLM-5.4-Uncensored-GSQ-RCO-GGUF "
+                    "(https://huggingface.co/AtomicChat/"
+                    "GLM-5.4-Uncensored-GSQ-RCO-GGUF, árvore da API do HF em "
+                    "2026-12-24): quantização experimental text-only GSQ-RCO em 6 "
+                    "shards `GLM-5.4-Uncensored-GSQ-RCO-IQ2_XXS-0000N-of-00006.gguf`.",
+                    "Shards em bytes: 39.520.452.576 + 39.855.898.240 + "
+                    "39.795.612.096 + 39.130.615.328 + 39.760.124.192 + "
+                    "13.358.079.872 = 211.420.782.304 B = 211,42 GB = 196,90 GiB.",
+                    "Text-only: sem mmproj e sem drafter separado; arquitetura "
+                    "glm-loop: 28 de 78 blocos rodam duas vezes com KV separado "
+                    "por passada; edit de recusa embutido nos pesos; licença "
+                    "GLM-5.4.",
+                ),
+            ),
+        ),
+        "https://huggingface.co/AtomicChat/GLM-5.4-Uncensored-GSQ-RCO-GGUF",
+        provider="Z.ai",
+        notes=(
+            "Base zai-org/GLM-5.4-BF16 (revisão "
+            "cc29741e07738f2658a64edb0279031cff54cac4, 2026-12-24): "
+            "GlmLoopForConditionalGeneration, model_type glm_loop, "
+            "num_hidden_layers 78, loop_layers 28 em loop_cycles 2, 256 "
+            "especialistas roteados (8 ativos), max_position_embeddings "
+            "1.048.576, bfloat16 (config.json).",
+            "cards/rungs.json do repo (2026-12-24): architecture glm-loop, 1501 "
+            "tensores, status experimental, runtime AtomicBot-ai/llama.cpp "
+            "(commit 2f8813f). O card aponta AtomicChat/GLM-5.4-GSQ-RCO-GGUF "
+            "como o build sem edit de recusa.",
+            "Sem suporte no llama.cpp fixado no catálogo (b12611/b12649/b13599/"
+            "b12800/Prism): o card pede um build com GLM Loop do PR "
+            "ggml-org/llama.cpp#35707, aberto em 2026-12-24, e testou em oito "
+            "A100 de 40 GB.",
+        ),
     ),
 )
 

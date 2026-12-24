@@ -230,9 +230,12 @@ do tmux.
 
 Fora de escopo (sem perfil executável): MiniMax-M3.1-Flash (1 bit 129,4 GB,
 2 bit 143,9 GB, 4 bit 249,4 GB / orçamento de 256 GB+), GLM-5.3-Flash (1 bit
-93,09 GB, 3 bit 120,37–147,54 GB, 4 bit 199,71 GB) e DeepSeek-V4.1-Flash (1 bit
-128–145 GB, download 4 bit 500,7 GB, tabela 305 GB + Engram em SSD). Nenhum
-deles cabe em uma única GPU do Colab.
+93,09 GB, 3 bit 120,37–147,54 GB, 4 bit 199,71 GB), DeepSeek-V4.1-Flash (1 bit
+128–145 GB, download 4 bit 500,7 GB, tabela 305 GB + Engram em SSD) e GLM-5.4
+Uncensored (GSQ-RCO da AtomicChat: IQ1_M 185,00 GB em 5 partes, IQ2_XXS
+211,42 GB em 6 partes). A arquitetura glm-loop do GLM-5.4 exige um build do
+llama.cpp com o PR #35707, aberto, e o IQ1_M já pesa 172,29 GiB: nenhum deles
+cabe em uma única GPU do Colab.
 
 ### Runtimes e endpoints
 

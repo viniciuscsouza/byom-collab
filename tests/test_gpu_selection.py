@@ -8,7 +8,9 @@ import pytest
 
 from byom import catalog, config
 
-UNAVAILABLE = ("minimax-m3.1-flash", "glm-5.3-flash", "deepseek-v4.1-flash")
+UNAVAILABLE = (
+    "minimax-m3.1-flash", "glm-5.3-flash", "deepseek-v4.1-flash", "glm-5.4-uncensored"
+)
 
 
 def test_gpu_valida_por_id():
